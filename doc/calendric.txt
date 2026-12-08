@@ -272,7 +272,8 @@ any number of times with `p`.
     they were taken in). Otherwise the original time is kept.
   - Added as new events in the same calendar. Events of read-only calendars
     go to the default calendar, and occurrences of recurring events become
-    regular, non-recurring events.
+    regular, non-recurring events (without `skip_weekend`, so they also show
+    when pasted on a weekend).
   - Deleting "this and following occurrences" or "all occurrences" of a
     recurring event with `x` clears the register.
   - Events deleted with `c` etc. go into the register when the new event is

@@ -839,7 +839,7 @@ function M.paste()
   for _, ev in ipairs(register.events) do
     local new = shift_event(s, ev, vim.deepcopy(ev), n, dm)
     if ev._occ then
-      new.rrule, new.exdate = nil, nil
+      new.rrule, new.exdate, new.skip_weekend = nil, nil, nil -- skip_weekend would hide a copy pasted on a weekend
     end
     strip(new)
     new.id, new.updated, new.parent, new.recurrence_id = nil, nil, nil, nil

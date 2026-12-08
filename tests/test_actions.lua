@@ -896,6 +896,24 @@ T["paste: recurring occurrences become regular events, read-only events go to th
   child.stop()
 end
 
+T["paste: a weekday-only occurrence pasted on a Saturday shows there, the original keeps skip_weekend"] = function()
+  local dir = start("{}", nil, { ["recurring.json"] = vim.json.encode({ version = 1, events = {
+    { id = "R", title = "r", start = "2026-11-27", rrule = "FREQ=DAILY;COUNT=10", skip_weekend = true, updated = "x" },
+  } }) })
+  goto_day("11-27") -- Friday
+  child.type_keys("v", "y", "l", "p") -- paste on Saturday 11-28
+  assert(child.lua_get("_G.last_msg"):find("pasted 1", 1, true))
+  local saved = vim.json.decode(H.read(dir .. "/default/2026.json")).events
+  eq(#saved, 1)
+  eq({ saved[1].start, saved[1].rrule, saved[1].skip_weekend }, { "2026-11-28", nil, nil })
+  local on_sat = child.lua_get([[vim.tbl_map(function(e) return e.title end,
+    require("calendric").session.model:events_on(require("calendric.date").parse_iso("2026-11-28")))]])
+  eq(on_sat, { "r" })
+  local master = vim.json.decode(H.read(dir .. "/default/recurring.json")).events[1]
+  eq({ master.rrule, master.skip_weekend }, { "FREQ=DAILY;COUNT=10", true })
+  child.stop()
+end
+
 T["paste: in the week view the time moves to the start slot; all-day cells and the month view keep the time"] = function()
   start("{ slot_minutes = 60, default_view = 'week' }", {
     { id = "A", title = "a", start = "2026-11-24T08:15", ["end"] = "2026-11-24T08:45", tz = "Asia/Seoul" },
