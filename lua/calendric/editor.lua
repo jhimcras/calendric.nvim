@@ -1,0 +1,610 @@
+-- Event edit buffer: parsing/serialization, quick-add syntax, edit float
+local date = require("calendric.date")
+
+local M = {}
+
+local KEYS = { title = true, start = true, ["end"] = true, time = true, color = true, tags = true, calendar = true, rrule = true, skip_weekend = true, exdate = true }
+
+local function trim(s)
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- "HH:MM" -> "HH:MM" (normalized) | nil
+local function norm_time(s)
+  local h, m = s:match("^(%d%d?):(%d%d)$")
+  if h and tonumber(h) < 24 and tonumber(m) < 60 then
+    return string.format("%02d:%02d", h, m)
+  end
+end
+
+-- "13:00" | "13:00-14:00" -> t1, t2 | nil, err
+local function parse_time(s)
+  local a, b = s:match("^([%d:]+)%s*%-%s*([%d:]+)$")
+  local t1 = norm_time(a or s)
+  local t2 = b and norm_time(b)
+  if not t1 or (b and not t2) then
+    return nil, "invalid time: " .. s
+  end
+  return t1, t2
+end
+
+local function strict_date(s)
+  if s:match("^%d%d%d%d%-%d%d%-%d%d$") and date.parse_iso(s) then
+    return s
+  end
+end
+
+-- Build start/end/all_day from date/time pieces. Returns f | nil, err
+local function build(f, sd, ed, t1, t2)
+  ed = ed or sd
+  if ed < sd then
+    return nil, "end is before start"
+  end
+  if t1 then
+    f.all_day = false
+    f.start = sd .. "T" .. t1
+    f["end"] = ed .. "T" .. (t2 or t1)
+  else
+    f.all_day = true
+    f.start, f["end"] = sd, ed
+  end
+  if f["end"] < f.start then
+    return nil, "end is before start"
+  end
+  if f["end"] == f.start then
+    f["end"] = nil
+  end
+  return f
+end
+
+--- Edit buffer lines -> fields { title, start, end, all_day, color, tags, desc, calendar } | nil, err
+function M.parse(lines)
+  local kv, desc = {}, nil
+  for i, line in ipairs(lines) do
+    if line:match("^%-%-%-%s*$") then
+      desc = table.concat(lines, "\n", i + 1)
+      break
+    end
+    if line:match("%S") then
+      local k, v = line:match("^([%w_]+)%s*:%s*(.-)%s*$")
+      if not k or not KEYS[k] then
+        return nil, "invalid line: " .. line
+      end
+      if k ~= "title" then
+        v = trim(v:gsub("%s*#.*$", ""))
+      end
+      kv[k] = v
+    end
+  end
+  if not kv.title or kv.title == "" then
+    return nil, "title is required"
+  end
+  if not kv.start or kv.start == "" then
+    return nil, "start is required"
+  end
+  local sd = strict_date(kv.start)
+  if not sd then
+    return nil, "invalid start date: " .. kv.start
+  end
+  local ed
+  if kv["end"] and kv["end"] ~= "" then
+    ed = strict_date(kv["end"])
+    if not ed then
+      return nil, "invalid end date: " .. kv["end"]
+    end
+  end
+  local t1, t2
+  if kv.time and kv.time ~= "" then
+    t1, t2 = parse_time(kv.time)
+    if not t1 then
+      return nil, t2
+    end
+  end
+  local f = { title = kv.title, color = kv.color ~= "" and kv.color or nil, calendar = kv.calendar ~= "" and kv.calendar or nil }
+  if kv.rrule and kv.rrule ~= "" then
+    local rr, rerr = require("calendric.recur").normalize(kv.rrule)
+    if not rr then
+      return nil, rerr
+    end
+    f.rrule = rr
+  end
+  if kv.skip_weekend and kv.skip_weekend ~= "" then
+    local v = kv.skip_weekend:lower()
+    if v == "weekend" or v == "yes" or v == "true" then
+      f.skip_weekend = true -- weekends only (compatible with the old value)
+    elseif v == "weekend+holiday" then
+      f.skip_weekend = "weekend+holiday"
+    elseif v ~= "no" and v ~= "false" and v ~= "no skip" then
+      return nil, "invalid skip_weekend: " .. kv.skip_weekend
+    end
+  end
+  if kv.exdate and kv.exdate ~= "" then
+    local seen, list = {}, {}
+    for d in kv.exdate:gmatch("[^,%s]+") do
+      if not strict_date(d) then
+        return nil, "invalid exdate: " .. d
+      end
+      if not seen[d] then
+        seen[d] = true
+        list[#list + 1] = d
+      end
+    end
+    table.sort(list)
+    if f.rrule and #list > 0 then
+      return nil, "exdate is for non-recurring events; use rrule"
+    end
+    f.exdate = #list > 0 and list or nil
+  end
+  if f.calendar and not f.calendar:match("^[%w_%-]+$") then
+    return nil, "invalid calendar: " .. f.calendar
+  end
+  if kv.tags then
+    local tags = {}
+    for t in kv.tags:gmatch("[^,]+") do
+      t = trim(t)
+      if t ~= "" then
+        tags[#tags + 1] = t
+      end
+    end
+    f.tags = #tags > 0 and tags or nil
+  end
+  if desc and desc:match("%S") then
+    f.desc = desc
+  end
+  return build(f, sd, ed, t1, t2)
+end
+
+--- Event -> edit buffer lines
+function M.serialize(ev)
+  local sd = ev.start:sub(1, 10)
+  local ed = (ev["end"] or ev.start):sub(1, 10)
+  local lines = {
+    "title: " .. (ev.title or ""),
+    "start: " .. sd,
+    "end:   " .. ed,
+  }
+  if not ev.all_day then
+    local t1 = ev.start:match("T(%d%d:%d%d)")
+    local t2 = (ev["end"] or ev.start):match("T(%d%d:%d%d)")
+    lines[#lines + 1] = "time:  " .. t1 .. (t2 ~= t1 and ("-" .. t2) or "")
+  end
+  vim.list_extend(lines, {
+    "color: " .. (ev.color or ""),
+    "tags:  " .. table.concat(ev.tags or {}, ", "),
+    "calendar: " .. (ev.calendar or ""),
+    "rrule: " .. (ev.rrule or ""),
+    "skip_weekend: " .. (ev.skip_weekend == "weekend+holiday" and "weekend+holiday" or ev.skip_weekend and "weekend" or ""),
+    not ev.rrule and ("exdate: " .. table.concat(vim.tbl_map(function(x) return x:sub(1, 10) end, ev.exdate or {}), ", ")) or nil,
+    "---",
+  })
+  if ev.desc then
+    vim.list_extend(lines, vim.split(ev.desc, "\n", { plain = true }))
+  end
+  return lines
+end
+
+--- New event with the parse result applied to the base event (base is not modified). local_tz: default tz for new timed events
+--- and for events changed from all-day to timed. Existing timed events keep their tz (floating if none)
+function M.apply(base, f, local_tz)
+  local ev = vim.deepcopy(base)
+  ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
+  ev.color, ev.tags, ev.desc = f.color, f.tags, f.desc
+  ev.rrule = f.rrule
+  ev.skip_weekend = f.skip_weekend
+  if not f.rrule then
+    ev.exdate = f.exdate
+  end
+  ev.calendar = f.calendar or ev.calendar
+  if f.all_day then
+    ev.tz = nil
+  elseif not base.id or base.all_day then
+    ev.tz = ev.tz or local_tz
+  end
+  return ev
+end
+
+--- Quick add: `2026-11-02..05 13:00 Title`. The date is a date.parse expression; the range end is `DD`, `MM-DD`, or a full date.
+function M.parse_quick(spec)
+  local first, rest = tostring(spec):match("^%s*(%S+)%s*(.-)%s*$")
+  if not first then
+    return nil, "usage: add {date}[..{end}] [HH:MM[-HH:MM]] {title}"
+  end
+  local a, b = first:match("^(.-)%.%.(.+)$")
+  local sj, err = date.parse(a or first)
+  if not sj then
+    return nil, err
+  end
+  local ej = sj
+  if b then
+    if b:match("^%d%d?$") then
+      local y, m = date.to_ymd(sj)
+      ej = tonumber(b) <= date.days_in_month(y, m) and date.ymd(y, m, tonumber(b)) or nil
+    else
+      ej = date.parse(b, sj)
+    end
+    if not ej then
+      return nil, "invalid end date: " .. b
+    end
+  end
+  local t1, t2
+  local tok, rest2 = rest:match("^(%d%d?:%d%d%S*)%s*(.*)$")
+  if tok then
+    t1, t2 = parse_time(tok)
+    if not t1 then
+      return nil, t2
+    end
+    rest = rest2
+  end
+  if rest == "" then
+    return nil, "title is required"
+  end
+  return build({ title = rest }, date.format(sj), date.format(ej), t1, t2)
+end
+
+--- Whether base, as of when editing started, has since been changed externally: "changed" | "deleted" | nil
+function M.conflict(s, base)
+  local cur = s.model.events[base.id] or (s.model.masters and s.model.masters[base.id])
+  if not cur then
+    return "deleted"
+  end
+  if cur.updated ~= base.updated then
+    return "changed"
+  end
+end
+
+--- List picker float: centered in the calendar window, move with j/k or up/down and pick with <CR>. on_pick(item|nil)
+function M.pick_item(items, labels, title, on_pick, host)
+  local config = require("calendric.config")
+  local lines, width = {}, #title + 2
+  for i, l in ipairs(labels) do
+    lines[i] = " " .. l .. " "
+    width = math.max(width, vim.fn.strdisplaywidth(lines[i]))
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  host = host and vim.api.nvim_win_is_valid(host) and host or vim.api.nvim_get_current_win()
+  local hw, hh = vim.api.nvim_win_get_width(host), vim.api.nvim_win_get_height(host)
+  local height = math.max(1, math.min(#lines, hh - 2))
+  width = math.max(1, math.min(width, hw - 2))
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "win",
+    win = host,
+    width = width,
+    height = height,
+    row = math.floor((hh - height - 2) / 2),
+    col = math.floor((hw - width - 2) / 2),
+    border = config.options.border,
+    title = " " .. title .. " ",
+    style = "minimal",
+  })
+  vim.wo[win].cursorline = true
+  local function close()
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+  end
+  local function map(lhs, fn)
+    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true })
+  end
+  map("<CR>", function()
+    local item = items[vim.api.nvim_win_get_cursor(win)[1]]
+    close()
+    on_pick(item)
+  end)
+  map("q", close)
+  map("<Esc>", close)
+  return buf, win
+end
+
+--- Multi-select float: mark with <Space> and confirm with <CR> (current line if nothing is marked). on_pick(items)
+function M.pick_items(items, labels, title, on_pick, host)
+  local marked = {}
+  local function text(i)
+    return (marked[i] and "[x] " or "[ ] ") .. labels[i]
+  end
+  local lines = {}
+  for i = 1, #items do
+    lines[i] = text(i)
+  end
+  local buf, win
+  buf, win = M.pick_item(items, lines, title, function(item)
+    local picked = {}
+    for i, it in ipairs(items) do
+      if marked[i] then
+        picked[#picked + 1] = it
+      end
+    end
+    on_pick(#picked > 0 and picked or { item })
+  end, host)
+  vim.keymap.set("n", "<Space>", function()
+    local i = vim.api.nvim_win_get_cursor(win)[1]
+    marked[i] = not marked[i]
+    vim.api.nvim_buf_set_lines(buf, i - 1, i, false, { " " .. text(i) .. " " })
+  end, { buffer = buf, nowait = true, silent = true })
+  return buf, win
+end
+
+--- Color picker float: previews each palette color on its own background, pick with <CR>. on_pick(name|nil)
+function M.pick_color(current, on_pick, host)
+  local hl = require("calendric.highlight")
+  local config = require("calendric.config")
+  local names = hl.color_names()
+  local lines, cur = {}, 1
+  for i, n in ipairs(names) do
+    lines[i] = " " .. n .. " "
+    if n == current then
+      cur = i
+    end
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  local ns = vim.api.nvim_create_namespace("calendric_color_pick")
+  local width = 4
+  for i, n in ipairs(names) do
+    width = math.max(width, vim.fn.strdisplaywidth(lines[i]))
+    vim.api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { end_col = #lines[i], hl_group = hl.event_group(n) })
+  end
+  host = host and vim.api.nvim_win_is_valid(host) and host or vim.api.nvim_get_current_win()
+  local hw, hh = vim.api.nvim_win_get_width(host), vim.api.nvim_win_get_height(host)
+  local height = math.max(1, math.min(#lines, hh - 2))
+  width = math.max(1, math.min(width, hw - 2))
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "win",
+    win = host,
+    width = width,
+    height = height,
+    row = math.floor((hh - height - 2) / 2),
+    col = math.floor((hw - width - 2) / 2),
+    border = config.options.border,
+    title = " Color ",
+    style = "minimal",
+  })
+  vim.wo[win].cursorline = true
+  vim.api.nvim_win_set_cursor(win, { cur, 0 })
+  local function close()
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+  end
+  vim.keymap.set("n", "<CR>", function()
+    local name = names[vim.api.nvim_win_get_cursor(win)[1]]
+    close()
+    on_pick(name)
+  end, { buffer = buf, nowait = true, silent = true })
+  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true, silent = true })
+  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true, silent = true })
+  return buf, win
+end
+
+--- skip_weekend picker float. on_pick(value string): "weekend" | "weekend+holiday" | "no skip"
+function M.pick_skip(current, on_pick, host)
+  local config = require("calendric.config")
+  local names = { "weekend", "weekend+holiday", "no skip" }
+  local lines, cur = {}, 3
+  for i, n in ipairs(names) do
+    lines[i] = " " .. n .. " "
+    if n == current or (current == "yes" and n == "weekend") then
+      cur = i
+    end
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  local width = 4
+  for _, l in ipairs(lines) do
+    width = math.max(width, vim.fn.strdisplaywidth(l))
+  end
+  host = host and vim.api.nvim_win_is_valid(host) and host or vim.api.nvim_get_current_win()
+  local hw, hh = vim.api.nvim_win_get_width(host), vim.api.nvim_win_get_height(host)
+  local height = math.max(1, math.min(#lines, hh - 2))
+  width = math.max(1, math.min(width, hw - 2))
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "win",
+    win = host,
+    width = width,
+    height = height,
+    row = math.floor((hh - height - 2) / 2),
+    col = math.floor((hw - width - 2) / 2),
+    border = config.options.border,
+    title = " Skip ",
+    style = "minimal",
+  })
+  vim.wo[win].cursorline = true
+  vim.api.nvim_win_set_cursor(win, { cur, 0 })
+  local function close()
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+  end
+  vim.keymap.set("n", "<CR>", function()
+    local name = names[vim.api.nvim_win_get_cursor(win)[1]]
+    close()
+    on_pick(name)
+  end, { buffer = buf, nowait = true, silent = true })
+  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true, silent = true })
+  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true, silent = true })
+  return buf, win
+end
+
+--- y/n confirmation dialog float: y gives on_answer(true), n gives on_answer(false), <Esc>/q gives on_answer(nil)
+function M.confirm(title, msg, on_answer, host)
+  local config = require("calendric.config")
+  local lines = { " " .. msg .. " ", "", " [y]es  [n]o " }
+  local width = #title + 2
+  for _, l in ipairs(lines) do
+    width = math.max(width, vim.fn.strdisplaywidth(l))
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  host = host and vim.api.nvim_win_is_valid(host) and host or vim.api.nvim_get_current_win()
+  local hw, hh = vim.api.nvim_win_get_width(host), vim.api.nvim_win_get_height(host)
+  local height = math.max(1, math.min(#lines, hh - 2))
+  width = math.max(1, math.min(width, hw - 2))
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "win",
+    win = host,
+    width = width,
+    height = height,
+    row = math.floor((hh - height - 2) / 2),
+    col = math.floor((hw - width - 2) / 2),
+    border = config.options.border,
+    title = " " .. title .. " ",
+    style = "minimal",
+  })
+  local function answer(v)
+    return function()
+      if vim.api.nvim_win_is_valid(win) then
+        vim.api.nvim_win_close(win, true)
+      end
+      on_answer(v)
+    end
+  end
+  local function map(lhs, fn)
+    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true })
+  end
+  map("y", answer(true))
+  map("n", answer(false))
+  map("<Esc>", answer(nil))
+  map("q", answer(nil))
+  return buf, win
+end
+
+-- Open the edit buf as a float centered in the calendar window (split). Returns win
+local function open_float(s, buf, height, title)
+  local width = math.min(70, vim.o.columns - 4)
+  height = math.min(height, vim.o.lines - 4)
+  local host = vim.api.nvim_win_is_valid(s.win) and s.win or vim.api.nvim_get_current_win()
+  local hw, hh = vim.api.nvim_win_get_width(host), vim.api.nvim_win_get_height(host)
+  width = math.max(1, math.min(width, hw - 2))
+  height = math.max(1, math.min(height, hh - 2))
+  return vim.api.nvim_open_win(buf, true, {
+    relative = "win",
+    win = host,
+    width = width,
+    height = height,
+    row = math.floor((hh - height - 2) / 2),
+    col = math.floor((hw - width - 2) / 2),
+    border = require("calendric.config").options.border,
+    title = title,
+  })
+end
+
+-- Save the edited ev. If base, as of when editing started, was changed externally, ask whether to overwrite or cancel (§6.6). Calls done() once saved
+local function save_edit(s, base, ev, is_new, ctx, buf, done)
+  local function save(as_new)
+    local ok, serr = require("calendric.actions").save(s, ev, as_new, ctx)
+    if not ok then
+      vim.notify("calendric: " .. tostring(serr), vim.log.levels.ERROR)
+      return
+    end
+    vim.bo[buf].modified = false
+    done()
+  end
+  local conflict = not is_new and M.conflict(s, base)
+  if not conflict then
+    return save(is_new)
+  end
+  local msg = conflict == "deleted" and "Event was deleted externally." or "Event was changed externally."
+  vim.ui.select({ "Overwrite", "Cancel" }, { prompt = msg }, function(choice)
+    if choice == "Overwrite" then
+      save(conflict == "deleted") -- re-add if it was deleted
+    end
+  end)
+end
+
+-- Scratch buf for editing (save with :w). Named prefix .. buf number
+local function edit_buf(prefix, lines)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype = "acwrite"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.api.nvim_buf_set_name(buf, prefix .. buf)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modified = false
+  return buf
+end
+
+--- Open the edit float. ev == nil means a new event (starting on the cursor date, or at the slot time on a week/day view time slot).
+--- ctx = { scope = "this"|"following", occ = occurrence }: edit some occurrences of a recurring event (passed to actions.save)
+--- ctx = { init = { start, end, all_day }, replace, reg }: initial values of a new event, plus the events to delete and the register on save (actions.save)
+function M.open(s, ev, ctx)
+  local is_new = ev == nil
+  local base = ev and vim.deepcopy(ev) or { start = s.cursor.date, all_day = true, calendar = s.store.default_calendar }
+  local init = ctx and ctx.init
+  if init then
+    base = vim.tbl_extend("force", base, init)
+  end
+  local slot = s.cursor.slot
+  if is_new and not init and slot and (s.view == "week" or s.view == "day") then
+    base.start = string.format("%sT%02d:%02d", s.cursor.date, math.floor(slot / 60), slot % 60)
+    base.all_day = false
+  end
+  local lines = M.serialize(base)
+  local buf = edit_buf("calendric://edit/" .. (base.id or "new") .. "/", lines)
+  vim.bo[buf].filetype = "calendric-edit"
+  local win = open_float(s, buf, math.max(#lines + 3, 10), is_new and " New event " or " Edit event ")
+  -- The edit window's cursorline follows the window entered from (the calendar), and is restored on leave
+  local prev_win = s.win
+  local prev_cl = vim.api.nvim_win_is_valid(prev_win) and vim.wo[prev_win].cursorline or false
+  vim.wo[win].cursorline = prev_cl
+  vim.api.nvim_create_autocmd({ "InsertLeave", "WinEnter" }, {
+    buffer = buf,
+    callback = function()
+      vim.wo.cursorline = prev_cl
+    end,
+  })
+  local function close()
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+    if vim.api.nvim_win_is_valid(prev_win) then
+      vim.wo[prev_win].cursorline = prev_cl
+    end
+  end
+  vim.keymap.set("n", "q", close, { buffer = buf, nowait = true, silent = true })
+  -- <CR>: color picker (with preview) on the color line, mode picker on the skip_weekend line, otherwise continue editing the value
+  vim.keymap.set("n", "<CR>", function()
+    local lnum = vim.api.nvim_win_get_cursor(0)[1]
+    local line = vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
+    if line:match("^%-%-%-") then
+      return
+    end
+    if line:match("^color%s*:") then
+      local cur = trim(line:match("^color%s*:%s*(.-)%s*$") or "")
+      M.pick_color(cur, function(name)
+        if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(win) then
+          vim.api.nvim_set_current_win(win)
+          vim.api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, { "color: " .. name })
+        end
+      end, win)
+    elseif line:match("^skip_weekend%s*:") then
+      local cur = trim(line:match("^skip_weekend%s*:%s*(.-)%s*$") or ""):lower()
+      M.pick_skip(cur, function(name)
+        if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(win) then
+          vim.api.nvim_set_current_win(win)
+          vim.api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, { "skip_weekend: " .. (name == "no skip" and "" or name) })
+        end
+      end, win)
+    else
+      vim.cmd("startinsert!")
+    end
+  end, { buffer = buf, silent = true })
+  vim.api.nvim_create_autocmd("BufWriteCmd", {
+    buffer = buf,
+    callback = function()
+      local f, err = M.parse(vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+      if not f then
+        vim.notify("calendric: " .. err, vim.log.levels.ERROR)
+        return
+      end
+      save_edit(s, base, M.apply(base, f, require("calendric.tz").local_zone()), is_new, ctx, buf, close)
+    end,
+  })
+  return buf, win
+end
+
+return M

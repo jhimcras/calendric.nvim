@@ -1,0 +1,303 @@
+local eq = MiniTest.expect.equality
+local H = require("helpers")
+local editor = require("calendric.editor")
+
+local T = MiniTest.new_set()
+
+local function roundtrip(ev)
+  local f = assert(editor.parse(editor.serialize(ev)))
+  return editor.apply(ev, f, "Asia/Seoul")
+end
+
+T["round trip: all-day event"] = function()
+  local ev = H.event({ title = "Sprint 42 뮌가 이슈", start = "2026-11-02", ["end"] = "2026-11-05", color = "red", tags = { "work", "jira" }, desc = "첫 줄\n둘째 줄", calendar = "default" })
+  eq(roundtrip(ev), ev)
+end
+
+T["round trip: timed event (with/without end time)"] = function()
+  local ev = H.event({ start = "2026-11-02T13:00", ["end"] = "2026-11-02T14:00", all_day = false, tz = "Asia/Seoul", calendar = "default" })
+  eq(roundtrip(ev), ev)
+  eq(editor.serialize(ev)[4], "time:  13:00-14:00")
+  local pt = H.event({ start = "2026-11-02T13:00", all_day = false, tz = "Asia/Seoul", calendar = "default" })
+  eq(roundtrip(pt), pt)
+  eq(editor.serialize(pt)[4], "time:  13:00")
+end
+
+T["all-day/timed distinction and tz"] = function()
+  local f = assert(editor.parse({ "title: a", "start: 2026-11-02", "time: 9:05" }))
+  eq({ f.all_day, f.start }, { false, "2026-11-02T09:05" })
+  eq(editor.apply({}, f, "Asia/Seoul").tz, "Asia/Seoul")
+  local g = assert(editor.parse({ "title: a", "start: 2026-11-02", "time:  # all-day" }))
+  eq(g.all_day, true)
+  eq(editor.apply({ tz = "UTC" }, g, "Asia/Seoul").tz, nil)
+end
+
+T["existing timed events keep their tz (including floating), all-day → timed uses the local tz"] = function()
+  local fl = H.event({ start = "2026-12-10T10:00", ["end"] = "2026-12-10T11:00", all_day = false, title = "TitleProbe" })
+  local f = assert(editor.parse(editor.serialize(fl)))
+  f.title = "TitleProbe Renamed"
+  local ev = editor.apply(fl, f, "Asia/Seoul")
+  eq({ ev.title, ev.tz, ev.start }, { "TitleProbe Renamed", nil, "2026-12-10T10:00" })
+  local sz = H.event({ start = "2026-12-10T10:00", all_day = false, tz = "Asia/Seoul" })
+  eq(editor.apply(sz, assert(editor.parse(editor.serialize(sz))), "UTC").tz, "Asia/Seoul")
+  local ad = H.event({ start = "2026-12-10" })
+  local g = assert(editor.parse({ "title: a", "start: 2026-12-10", "time: 9:00" }))
+  eq(editor.apply(ad, g, "Asia/Seoul").tz, "Asia/Seoul")
+end
+
+T["comments and # in titles"] = function()
+  local f = assert(editor.parse({ "title: fix #12", "start: 2026-11-02   # start", "color: red # c" }))
+  eq({ f.title, f.start, f.color }, { "fix #12", "2026-11-02", "red" })
+end
+
+T["errors: missing required fields, invalid values"] = function()
+  local function bad(lines, pat)
+    local f, err = editor.parse(lines)
+    eq(f, nil)
+    assert(err:find(pat, 1, true), err)
+  end
+  bad({ "start: 2026-11-02" }, "title is required")
+  bad({ "title: a" }, "start is required")
+  bad({ "title: a", "start: 2026-02-30" }, "invalid start date")
+  bad({ "title: a", "start: 2026-11-02", "end: 2026-13-01" }, "invalid end date")
+  bad({ "title: a", "start: 2026-11-05", "end: 2026-11-02" }, "before start")
+  bad({ "title: a", "start: 2026-11-02", "time: 25:00" }, "invalid time")
+  bad({ "title: a", "start: 2026-11-02", "time: 14:00-13:00" }, "before start")
+  bad({ "title: a", "start: 2026-11-02", "foo: 1" }, "invalid line")
+end
+
+T["edit float: :w saves, q cancels"] = function()
+  local dir = H.tmpdir()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 11, 24) end
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    vim.notify = function(msg) _G.last_msg = msg end
+  ]], dir))
+  child.type_keys("a")
+  eq(child.bo.filetype, "calendric-edit")
+  eq(child.api.nvim_buf_get_lines(0, 0, 3, false)[2], "start: 2026-11-24")
+  -- Invalid input: not saved, buffer kept
+  child.cmd("write")
+  eq(child.bo.filetype, "calendric-edit")
+  assert(child.lua_get("_G.last_msg"):find("title is required", 1, true))
+  child.api.nvim_buf_set_lines(0, 0, 1, false, { "title: 회의" })
+  child.cmd("write")
+  eq(child.bo.filetype, "calendric")
+  eq(child.lua_get([[vim.tbl_count(require("calendric").session.model.events)]]), 1)
+  assert(H.read(dir .. "/default/2026.json"):find("회의", 1, true))
+  -- Cancel with q
+  child.type_keys("a", "q")
+  eq(child.bo.filetype, "calendric")
+  eq(child.lua_get([[vim.tbl_count(require("calendric").session.model.events)]]), 1)
+  -- Edit
+  child.type_keys("i")
+  child.api.nvim_buf_set_lines(0, 0, 1, false, { "title: 회의2" })
+  child.cmd("write")
+  eq(child.lua_get([[vim.tbl_values(require("calendric").session.model.events)[1].title]]), "회의2")
+  child.stop()
+end
+
+T["cursorline is kept after editing ends (save/cancel)"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    vim.go.cursorline = true
+  ]], H.tmpdir()))
+  for _, how in ipairs({ "write", "q" }) do
+    child.lua(string.format([[
+      local s = require("calendric").session
+      local b, w = require("calendric.editor").open(s, nil)
+      _G.float_cl = vim.wo[w].cursorline
+      vim.api.nvim_buf_set_lines(b, 0, -1, false, { "title: x", "start: 2026-11-02" })
+      if %q == "write" then vim.cmd("write") else vim.api.nvim_feedkeys("q", "x", false) end
+    ]], how))
+    eq(child.lua_get([[vim.wo[require("calendric").session.win].cursorline]]), false)
+    eq(child.lua_get([[vim.api.nvim_get_current_win() == require("calendric").session.win]]), true)
+    eq(child.lua_get("_G.float_cl"), false)
+  end
+  child.stop()
+end
+
+T["new event: on a week/day view time slot, the cursor time is prefilled as the start time"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+  ]], H.tmpdir()))
+  local function open_lines(view, slot)
+    return child.lua(string.format([[
+      local s = require("calendric").session
+      s.view, s.cursor.date, s.cursor.slot = %q, "2026-11-04", %s
+      local b, w = require("calendric.editor").open(s, nil)
+      local lines = vim.api.nvim_buf_get_lines(b, 0, 4, false)
+      vim.api.nvim_win_close(w, true)
+      return lines
+    ]], view, slot or "nil"))
+  end
+  eq(open_lines("week", 810), { "title: ", "start: 2026-11-04", "end:   2026-11-04", "time:  13:30" })
+  eq(open_lines("day", 540), { "title: ", "start: 2026-11-04", "end:   2026-11-04", "time:  09:00" })
+  -- Positions without time info (all-day area slot=nil) and the month view stay all-day events
+  eq(open_lines("week", nil)[4], "color: ")
+  eq(open_lines("month", 810)[4], "color: ")
+  child.stop()
+end
+
+T["even if external settings turn on cursorline at WinEnter/InsertLeave, the calendar and edit windows keep it off"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    vim.api.nvim_create_autocmd({ "InsertLeave", "WinEnter" }, { callback = function() vim.wo.cursorline = true end })
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    vim.cmd("split | wincmd p")
+    vim.cmd("startinsert | stopinsert")
+    local s = require("calendric").session
+    _G.cal = { vim.wo[s.win].cursorline }
+    local b, w = require("calendric.editor").open(s, nil)
+    vim.cmd("startinsert | stopinsert")
+    _G.float_cl = vim.wo[w].cursorline
+    vim.api.nvim_feedkeys("q", "x", false)
+    _G.cal[2] = vim.wo[s.win].cursorline
+  ]], H.tmpdir()))
+  eq(child.lua_get("_G.cal"), { false, false })
+  eq(child.lua_get("_G.float_cl"), false)
+  child.stop()
+end
+
+T["the edit float is placed inside the split window where calendric is open"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  for _, split in ipairs({ "vert", "" }) do
+    child.lua(string.format([[
+      require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+      vim.cmd("only")
+      vim.cmd("%s Calendric")
+      local s = require("calendric").session
+      local b, w = require("calendric.editor").open(s, nil)
+      local p, c = vim.fn.win_screenpos(s.win), vim.fn.win_screenpos(w)
+      local sh, sw = vim.api.nvim_win_get_height(s.win), vim.api.nvim_win_get_width(s.win)
+      local fh, fw = vim.api.nvim_win_get_height(w), vim.api.nvim_win_get_width(w)
+      -- outer rectangle including the border
+      _G.inside = c[1] - 1 >= p[1] and c[2] - 1 >= p[2] and c[1] + fh <= p[1] + sh - 1 + 1 and c[2] + fw <= p[2] + sw - 1 + 1
+      vim.api.nvim_feedkeys("q", "x", false)
+      vim.cmd("only")
+    ]], H.tmpdir(), split))
+    eq(child.lua_get("_G.inside"), true)
+  end
+  child.stop()
+end
+
+T["<CR> on the color line of the edit float: enter the value via the color preview picker"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    local s = require("calendric").session
+    _G.eb, _G.ew = require("calendric.editor").open(s, nil)
+    vim.api.nvim_win_set_cursor(_G.ew, { 4, 0 })
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+    local pw = vim.api.nvim_get_current_win()
+    local pb = vim.api.nvim_win_get_buf(pw)
+    _G.picker = pw ~= _G.ew
+    _G.marks = #vim.api.nvim_buf_get_extmarks(pb, -1, 0, -1, {})
+    vim.api.nvim_win_set_cursor(pw, { 2, 0 })
+    _G.name = vim.api.nvim_buf_get_lines(pb, 1, 2, false)[1]:match("%%S+")
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  ]], H.tmpdir()))
+  eq(child.lua_get("_G.picker"), true)
+  eq(child.lua_get("_G.marks") > 0, true)
+  eq(child.lua_get("vim.api.nvim_get_current_win() == _G.ew"), true)
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 3, 4, false)[1]"), "color: " .. child.lua_get("_G.name"))
+  child.stop()
+end
+
+T["skip_weekend: round trip, no/false, invalid values"] = function()
+  local ev = H.event({ start = "2026-11-02", skip_weekend = true, calendar = "default" })
+  eq(roundtrip(ev), ev)
+  local f = assert(editor.parse({ "title: a", "start: 2026-11-02", "skip_weekend: no" }))
+  eq(f.skip_weekend, nil)
+  eq(assert(editor.parse({ "title: a", "start: 2026-11-02", "skip_weekend: yes # skip weekends" })).skip_weekend, true)
+  eq(editor.parse({ "title: a", "start: 2026-11-02", "skip_weekend: maybe" }), nil)
+end
+
+T["skip_weekend: weekend+holiday / weekend / no skip round trip and compatibility"] = function()
+  local ev = H.event({ start = "2026-11-02", skip_weekend = "weekend+holiday", calendar = "default" })
+  eq(roundtrip(ev), ev)
+  local function parse(v)
+    return assert(editor.parse({ "title: a", "start: 2026-11-02", "skip_weekend: " .. v })).skip_weekend
+  end
+  eq(parse("weekend"), true)
+  eq(parse("weekend+holiday"), "weekend+holiday")
+  eq(parse("no skip"), nil)
+  eq(parse(""), nil)
+end
+
+T["<CR> on the skip_weekend line: a picker opens and the chosen value goes into the line"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    local s = require("calendric").session
+    _G.eb, _G.ew = require("calendric.editor").open(s, nil)
+    vim.api.nvim_win_set_cursor(_G.ew, { 8, 0 })
+    _G.line = vim.api.nvim_buf_get_lines(_G.eb, 7, 8, false)[1]
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+    local pw = vim.api.nvim_get_current_win()
+    _G.picker = pw ~= _G.ew
+    vim.api.nvim_win_set_cursor(pw, { 2, 0 })
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  ]], H.tmpdir()))
+  eq(child.lua_get("_G.line"), "skip_weekend: ")
+  eq(child.lua_get("_G.picker"), true)
+  eq(child.lua_get("vim.api.nvim_get_current_win() == _G.ew"), true)
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 7, 8, false)[1]"), "skip_weekend: weekend+holiday")
+  child.stop()
+end
+
+T["exdate: round trip for regular events, sorted/deduplicated, invalid values, refused and preserved for recurring events"] = function()
+  local ev = H.event({ start = "2026-11-02", ["end"] = "2026-11-08", exdate = { "2026-11-04", "2026-11-06" }, calendar = "default" })
+  eq(roundtrip(ev), ev)
+  local f = assert(editor.parse({ "title: a", "start: 2026-11-02", "exdate: 2026-11-06, 2026-11-04,2026-11-06" }))
+  eq(f.exdate, { "2026-11-04", "2026-11-06" })
+  eq(editor.parse({ "title: a", "start: 2026-11-02", "exdate: 2026-13-01" }), nil)
+  eq(editor.parse({ "title: a", "start: 2026-11-02", "rrule: daily", "exdate: 2026-11-04" }), nil)
+  local h = assert(editor.parse({ "title: a", "start: 2026-11-02", "exdate:" }))
+  eq(editor.apply(ev, h, "Asia/Seoul").exdate, nil)
+  local rec = H.event({ start = "2026-11-02", rrule = "FREQ=DAILY;COUNT=9", exdate = { "2026-11-04" }, calendar = "default" })
+  eq(roundtrip(rec), rec)
+end
+
+T["event picker float: move in the centered float, then pick with <CR>"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    local s = require("calendric").session
+    local w = vim.api.nvim_get_current_win()
+    _G.cfg = vim.api.nvim_win_get_config(select(2, require("calendric.editor").pick_item({ "a", "b", "c" }, { "a", "b", "c" }, "Select event", function(x) _G.got = x end, w)))
+    vim.api.nvim_feedkeys("j", "x", false)
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  ]], H.tmpdir()))
+  eq(child.lua_get("_G.cfg.relative"), "win")
+  eq(child.lua_get("_G.got"), "b")
+  child.stop()
+end
+
+return T

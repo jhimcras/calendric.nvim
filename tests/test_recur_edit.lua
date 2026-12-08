@@ -1,0 +1,249 @@
+local eq = MiniTest.expect.equality
+local H = require("helpers")
+
+local T = MiniTest.new_set()
+local child = MiniTest.new_child_neovim()
+
+local MASTER = { id = "M", title = "주간회의", start = "2026-11-04", rrule = "FREQ=WEEKLY", updated = "2026-01-01T00:00:00Z" }
+
+local function start(master, others)
+  local dir = H.tmpdir()
+  H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = { master or MASTER } }))
+  if others then
+    H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = others }))
+  end
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 11, 24) end
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.o.lines = 60 -- cell height is fixed, so enlarge the window so years/occurrences up to the date after editing (weeks later) get expanded
+    vim.cmd("Calendric")
+    vim.cmd("Calendric goto 2026-11-25")
+    vim.notify = function(msg) _G.last_msg = msg end
+    -- The scope picker uses _G.scope (1=this occurrence only 2=following 3=all). The override confirmation is answered with y/n in the dialog
+    vim.ui.select = function(items, o, cb)
+      _G.prompts = (_G.prompts or 0) + 1
+      cb(items[_G.scope], _G.scope)
+    end
+  ]], dir))
+  return dir
+end
+
+local function titles_on(d)
+  return child.lua_get(string.format([[vim.tbl_map(function(e) return e.title end, require("calendric").session.model:events_on(require("calendric.date").parse_iso(%q)))]], d))
+end
+
+local function file(dir, name)
+  return vim.json.decode(H.read(dir .. "/default/" .. name))
+end
+
+-- Change fields in the edit float and save
+local function edit_save(fields)
+  child.lua(string.format([[
+    local buf = vim.api.nvim_get_current_buf()
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    for k, v in pairs(%s) do
+      for i, l in ipairs(lines) do
+        if l:match("^" .. k .. ":") then lines[i] = k .. ": " .. v end
+      end
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  ]], vim.inspect(fields)))
+  child.cmd("write")
+end
+
+T["occurrence expansion: a recurring event shows across weeks with the ↻ mark"] = function()
+  start()
+  eq(titles_on("2026-11-04"), { "주간회의" })
+  eq(titles_on("2026-12-02"), { "주간회의" })
+  eq(titles_on("2026-11-05"), {})
+  eq(titles_on("2026-10-28"), {}) -- before the start
+  assert(table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("↻주간회의", 1, true))
+  child.stop()
+end
+
+T["delete: this occurrence only → exdate, undo"] = function()
+  local dir = start()
+  child.lua([[_G.scope = 1]])
+  child.type_keys("x")
+  eq(titles_on("2026-11-25"), {})
+  eq(titles_on("2026-12-02"), { "주간회의" })
+  eq(file(dir, "recurring.json").events[1].exdate, { "2026-11-25" })
+  child.type_keys("u")
+  eq(titles_on("2026-11-25"), { "주간회의" })
+  eq(file(dir, "recurring.json").events[1].exdate, nil)
+  child.stop()
+end
+
+T["delete: this and following occurrences → UNTIL; deleting from the first occurrence deletes all"] = function()
+  local dir = start()
+  child.lua([[_G.scope = 2]])
+  child.type_keys("x")
+  eq(titles_on("2026-11-18"), { "주간회의" })
+  eq(titles_on("2026-11-25"), {})
+  eq(titles_on("2026-12-02"), {})
+  eq(file(dir, "recurring.json").events[1].rrule, "FREQ=WEEKLY;UNTIL=20261124")
+  child.type_keys("u")
+  eq(titles_on("2026-12-02"), { "주간회의" })
+  child.cmd("Calendric goto 2026-11-04")
+  child.type_keys("x") -- starting from the first occurrence deletes everything
+  eq(titles_on("2026-11-18"), {})
+  eq(file(dir, "recurring.json").events[1].deleted, true) -- tombstone
+  child.stop()
+end
+
+-- Titles of open float windows
+local function float_titles()
+  return child.lua_get([[(function()
+    local o = {}
+    for _, w in ipairs(vim.api.nvim_list_wins()) do
+      local c = vim.api.nvim_win_get_config(w)
+      if c.relative ~= "" then
+        o[#o + 1] = c.title and c.title[1] and c.title[1][1] or ""
+      end
+    end
+    return o
+  end)()]])
+end
+
+T["delete: all occurrences + linked overrides are deleted together after confirmation"] = function()
+  local dir = start(MASTER, { { id = "O", title = "바뀐회의", start = "2026-11-12", parent = "M", recurrence_id = "2026-11-11", updated = "x" } })
+  child.lua([[_G.scope = 3]])
+  child.type_keys("x")
+  eq(float_titles(), { " Delete " }) -- override confirmation dialog
+  eq(child.lua_get("_G.prompts"), 1)
+  child.type_keys("y")
+  eq(float_titles(), {})
+  eq(titles_on("2026-11-12"), {})
+  eq(titles_on("2026-11-25"), {})
+  child.type_keys("u")
+  eq(titles_on("2026-11-12"), { "바뀐회의" })
+  eq(titles_on("2026-11-25"), { "주간회의" })
+  child.type_keys("x", "<Esc>") -- <Esc>: deletes nothing
+  eq(float_titles(), {})
+  eq(titles_on("2026-11-12"), { "바뀐회의" })
+  eq(titles_on("2026-11-25"), { "주간회의" })
+  child.type_keys("x", "n")
+  eq(titles_on("2026-11-12"), { "바뀐회의" }) -- No: the override is kept
+  eq(titles_on("2026-11-25"), {})
+  child.stop()
+end
+
+T["delete: overrides moved to other years are also deleted after confirmation, undo restores"] = function()
+  local dir = start(MASTER)
+  H.write(dir .. "/default/2028.json", vim.json.encode({ version = 1, year = 2028, events = {
+    { id = "O", title = "옮긴회의", start = "2028-01-06", parent = "M", recurrence_id = "2026-11-11", updated = "x" },
+  } }))
+  child.lua([[_G.scope = 3]])
+  child.type_keys("x", "y")
+  eq(child.lua_get("_G.prompts"), 1) -- scope picker (the override confirmation is a dialog)
+  local function live()
+    local o = {}
+    for _, e in ipairs(file(dir, "2028.json").events) do
+      if not e.deleted then o[#o + 1] = e.id end
+    end
+    return o
+  end
+  eq(live(), {})
+  child.type_keys("u")
+  eq(live(), { "O" })
+  child.stop()
+end
+
+T["edit: this occurrence only → exdate + override event (in the year file of the edited start date)"] = function()
+  local dir = start()
+  child.lua([[_G.scope = 1]])
+  child.type_keys("i")
+  eq(child.lua_get([[vim.bo.filetype]]), "calendric-edit")
+  assert(not table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("FREQ", 1, true)) -- no rrule when editing an occurrence
+  edit_save({ title = "변경회의", start = "2027-01-06", ["end"] = "2027-01-06" })
+  eq(titles_on("2026-11-25"), {})
+  eq(titles_on("2027-01-06"), { "변경회의", "주간회의" }) -- the original occurrence on the same day + the override
+  local m = file(dir, "recurring.json").events[1]
+  eq(m.exdate, { "2026-11-25" })
+  local o = file(dir, "2027.json").events[1]
+  eq({ o.title, o.parent, o.recurrence_id, o.rrule }, { "변경회의", "M", "2026-11-25", nil })
+  child.type_keys("u")
+  eq(titles_on("2026-11-25"), { "주간회의" })
+  eq(titles_on("2027-01-06"), { "주간회의" })
+  child.stop()
+end
+
+T["edit: this and following occurrences → master UNTIL + split off a new recurring event"] = function()
+  local dir = start()
+  child.lua([[_G.scope = 2]])
+  child.type_keys("i")
+  eq(table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):match("rrule: ([^\n]*)"), "FREQ=WEEKLY")
+  edit_save({ title = "새회의", start = "2026-11-26", ["end"] = "2026-11-26" })
+  eq(titles_on("2026-11-18"), { "주간회의" })
+  eq(titles_on("2026-11-25"), {})
+  eq(titles_on("2026-11-26"), { "새회의" })
+  eq(titles_on("2026-12-03"), { "새회의" })
+  local evs = file(dir, "recurring.json").events
+  eq(#evs, 2)
+  local by = {}
+  for _, e in ipairs(evs) do
+    by[e.title] = e
+  end
+  eq(by["주간회의"].rrule, "FREQ=WEEKLY;UNTIL=20261124")
+  eq(by["새회의"].rrule, "FREQ=WEEKLY")
+  eq(by["새회의"].start, "2026-11-26")
+  child.type_keys("u")
+  eq(titles_on("2026-12-03"), {})
+  eq(titles_on("2026-12-02"), { "주간회의" })
+  child.stop()
+end
+
+T["edit: all occurrences → edit the master"] = function()
+  local dir = start()
+  child.lua([[_G.scope = 3]])
+  child.type_keys("i")
+  edit_save({ title = "전체변경" })
+  eq(titles_on("2026-11-04"), { "전체변경" })
+  eq(titles_on("2026-12-09"), { "전체변경" })
+  eq(file(dir, "recurring.json").events[1].title, "전체변경")
+  child.stop()
+end
+
+T["edit buffer: the rrule field creates a recurring event (aliases), invalid values are errors"] = function()
+  local dir = start()
+  child.type_keys("a")
+  edit_save({ title = "매일", start = "2026-11-30", ["end"] = "2026-11-30", rrule = "weekdays" })
+  eq(titles_on("2026-12-01"), { "매일" })
+  eq(titles_on("2026-12-05"), {}) -- Saturday excluded
+  local found
+  for _, e in ipairs(file(dir, "recurring.json").events) do
+    found = found or (e.title == "매일" and e.rrule)
+  end
+  eq(found, "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")
+  local editor = require("calendric.editor")
+  eq(select(1, editor.parse({ "title: a", "start: 2026-11-02", "rrule: FREQ=HOURLY" })), nil)
+  eq(editor.parse({ "title: a", "start: 2026-11-02", "rrule: monthly" }).rrule, "FREQ=MONTHLY")
+  child.stop()
+end
+
+T["reload: R / :Calendric reload re-reads external changes"] = function()
+  local dir = start()
+  H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = { vim.tbl_extend("force", MASTER, { title = "바뀜" }) } }))
+  child.type_keys("R")
+  eq(titles_on("2026-11-25"), { "바뀜" })
+  H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = { vim.tbl_extend("force", MASTER, { title = "또바뀜" }) } }))
+  child.cmd("Calendric reload")
+  eq(titles_on("2026-11-25"), { "또바뀜" })
+  child.stop()
+end
+
+T["recurring.json external change watch → model/screen update"] = function()
+  local dir = start()
+  H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = { vim.tbl_extend("force", MASTER, { title = "외부변경", updated = "2099-01-01T00:00:00Z" }) } }))
+  local ok = vim.wait(3000, function()
+    return titles_on("2026-11-25")[1] == "외부변경"
+  end, 50)
+  eq(ok, true)
+  assert(table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("외부변경", 1, true))
+  child.stop()
+end
+
+return T

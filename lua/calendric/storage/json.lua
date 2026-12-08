@@ -1,0 +1,663 @@
+-- JSON storage: {root}/{calendar}/{year}.json
+local uv = vim.uv or vim.loop
+local tz = require("calendric.tz")
+local lock = require("calendric.storage.lock")
+
+local TOMBSTONE_DAYS = 30
+
+local Store = {}
+Store.__index = Store
+
+local M = {}
+
+local FIELD_ORDER = { "id", "title", "start", "end", "tz", "all_day", "color", "tags", "desc", "source", "rrule", "exdate", "skip_weekend", "recurrence_id", "parent", "updated", "deleted" }
+
+local function encode_event(ev)
+  local keys, seen = {}, {}
+  for _, k in ipairs(FIELD_ORDER) do
+    if ev[k] ~= nil then
+      keys[#keys + 1], seen[k] = k, true
+    end
+  end
+  local rest = {}
+  for k in pairs(ev) do
+    if not seen[k] and k ~= "calendar" and type(k) == "string" and k:sub(1, 1) ~= "_" then
+      rest[#rest + 1] = k
+    end
+  end
+  table.sort(rest)
+  vim.list_extend(keys, rest)
+  local lines = {}
+  for i, k in ipairs(keys) do
+    lines[i] = string.format("      %s: %s", vim.json.encode(k), vim.json.encode(ev[k]))
+  end
+  return "    {\n" .. table.concat(lines, ",\n") .. "\n    }"
+end
+
+local function sorted(events)
+  local list = vim.list_slice(events)
+  table.sort(list, function(a, b)
+    if (a.start or "") ~= (b.start or "") then
+      return (a.start or "") < (b.start or "")
+    end
+    return a.id < b.id
+  end)
+  return list
+end
+
+-- key: year (number) | "recurring" (no year field)
+local function serialize(key, events)
+  local parts = {}
+  for i, ev in ipairs(sorted(events)) do
+    parts[i] = encode_event(ev)
+  end
+  local body = #parts > 0 and ("[\n" .. table.concat(parts, ",\n") .. "\n  ]") or "[]"
+  local year = type(key) == "number" and string.format('  "year": %d,\n', key) or ""
+  return string.format('{\n  "version": 1,\n%s  "events": %s\n}\n', year, body)
+end
+
+-- Read the whole file. If locked=false, wait briefly until the lock is released (§6.4). nil if missing
+local function read_file(path, locked)
+  if not locked then
+    lock.wait_free(path)
+  end
+  local f = io.open(path, "rb")
+  if not f then
+    return nil
+  end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+-- File contents -> all entries (including tombstones) | nil, err
+local function decode(raw, path)
+  local ok, data = pcall(vim.json.decode, raw, { luanil = { object = true, array = true } })
+  if not ok or type(data) ~= "table" or type(data.events) ~= "table" then
+    return nil, path .. ": invalid JSON" .. (ok and "" or (": " .. tostring(data)))
+  end
+  return data.events
+end
+
+local function write_atomic(path, content)
+  local tmp = path .. ".tmp"
+  local f, err = io.open(tmp, "wb")
+  if not f then
+    return nil, err
+  end
+  f:write(content)
+  f:close()
+  local ok, rerr = uv.fs_rename(tmp, path)
+  if not ok then
+    return nil, rerr
+  end
+  return true
+end
+
+local B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+local seeded
+--- ULID-format id
+function M.new_id()
+  if not seeded then
+    math.randomseed(uv.hrtime() % 2147483647)
+    seeded = true
+  end
+  local t = math.floor(uv.gettimeofday and (select(1, uv.gettimeofday()) * 1000) or os.time() * 1000)
+  local out = {}
+  for i = 10, 1, -1 do
+    local d = t % 32
+    out[i] = B32:sub(d + 1, d + 1)
+    t = math.floor(t / 32)
+  end
+  for i = 11, 26 do
+    local d = math.random(0, 31)
+    out[i] = B32:sub(d + 1, d + 1)
+  end
+  return table.concat(out)
+end
+
+--- opts: dir (root), calendars (§6.7 settings), default_calendar
+function M.new(opts)
+  return setmetatable({
+    dir = opts.dir,
+    cfg = opts.calendars or {},
+    default_calendar = opts.default_calendar or "default",
+    files = {}, -- files[cal][year] = list of live events
+    tombs = {}, -- tombs[cal][year] = tombstone(deleted=true) list
+    raw = {}, -- raw[cal][year] = file contents last read or written (nil for a missing file)
+    clock = os.time,
+    on_change = nil, -- function(cal, year|nil): called after disk changes are applied to memory
+    on_lock_wait = nil, -- function(): called once when a write starts waiting for an external lock to be released
+    loc = {}, -- id -> { cal, year }
+    hidden = {}, -- runtime visibility toggle (takes precedence over hidden in the settings)
+  }, Store)
+end
+
+--- key: year (number) | "recurring"
+function Store:path(cal, key)
+  return vim.fs.joinpath(self.dir, cal, type(key) == "number" and string.format("%04d.json", key) or (key .. ".json"))
+end
+
+function Store:_stamp(t)
+  return os.date("!%Y-%m-%dT%H:%M:%SZ", t or self.clock())
+end
+
+--- Calendar names: subdirectories of the root + names in the settings
+function Store:calendars()
+  local set = {}
+  for name in pairs(self.cfg) do
+    set[name] = true
+  end
+  local h = uv.fs_scandir(self.dir)
+  while h do
+    local name, typ = uv.fs_scandir_next(h)
+    if not name then
+      break
+    end
+    if typ == "directory" then
+      set[name] = true
+    end
+  end
+  local list = vim.tbl_keys(set)
+  table.sort(list)
+  return list
+end
+
+function Store:info(cal)
+  local c = self.cfg[cal] or {}
+  local hidden = self.hidden[cal]
+  if hidden == nil then
+    hidden = c.hidden or false
+  end
+  return { name = cal, title = c.name or cal, color = c.color, readonly = c.readonly or false, hidden = hidden }
+end
+
+function Store:set_hidden(cal, hidden)
+  self.hidden[cal] = hidden
+end
+
+function Store:is_visible(cal)
+  return not self:info(cal).hidden
+end
+
+--- Event color: event color > calendar color > nil (CalendricEvent)
+function Store:color(ev)
+  return ev.color or self:info(ev.calendar or "").color
+end
+
+--- Years that exist in the directory
+function Store:years(cal)
+  local years = {}
+  local h = uv.fs_scandir(vim.fs.joinpath(self.dir, cal))
+  while h do
+    local name = uv.fs_scandir_next(h)
+    if not name then
+      break
+    end
+    local y = name:match("^(%d%d%d%d)%.json$")
+    if y then
+      years[#years + 1] = tonumber(y)
+    end
+  end
+  table.sort(years)
+  return years
+end
+
+local tz_warned = {} -- "id tz" already reported because an offset notation could not be resolved to a time zone (report only once)
+
+--- Apply file contents to memory. merge=true: per id, the one with the newer updated wins (disk on a tie);
+--- false: replace with the disk. Tombstones are kept separately from the live list.
+function Store:_set_file(cal, year, raw, all, merge)
+  for _, t in ipairs({ self.files, self.tombs, self.raw }) do
+    t[cal] = t[cal] or {}
+  end
+  local by_id, order = {}, {}
+  local function put(ev)
+    local old = by_id[ev.id]
+    if not old then
+      order[#order + 1] = ev.id
+    end
+    if not old or (ev.updated or "") >= (old.updated or "") then
+      by_id[ev.id] = ev
+    end
+  end
+  if merge then
+    for _, list in ipairs({ self.files[cal][year], self.tombs[cal][year] }) do
+      for _, ev in ipairs(list) do
+        put(ev)
+      end
+    end
+  end
+  for _, ev in ipairs(all) do
+    if not ev.deleted then
+      ev.calendar = cal
+      local _, terr = tz.normalize_event(ev)
+      local key = tostring(ev.id) .. " " .. tostring(ev.tz)
+      if terr and not tz_warned[key] then
+        tz_warned[key] = true
+        vim.notify(
+          string.format("calendric: %s; loading event %q (%s) in %s/%d at its written time without offset conversion", terr, tostring(ev.title), tostring(ev.id), cal, year),
+          vim.log.levels.WARN
+        )
+      end
+      if ev.all_day == nil then
+        ev.all_day = not ev.start:find("T", 1, true)
+      end
+    end
+    put(ev)
+  end
+  for id, loc in pairs(self.loc) do
+    if loc.cal == cal and loc.year == year then
+      self.loc[id] = nil
+    end
+  end
+  local live, tombs = {}, {}
+  for _, id in ipairs(order) do
+    local ev = by_id[id]
+    if ev.deleted then
+      tombs[#tombs + 1] = ev
+    else
+      live[#live + 1] = ev
+      self.loc[id] = { cal = cal, year = year }
+    end
+  end
+  self.files[cal][year], self.tombs[cal][year], self.raw[cal][year] = live, tombs, raw
+end
+
+--- Load a year file (cached). Returns: events list | nil, error message
+function Store:load_year(cal, year, nowait)
+  self.files[cal] = self.files[cal] or {}
+  local cached = self.files[cal][year]
+  if cached then
+    return cached
+  end
+  local path = self:path(cal, year)
+  local raw = read_file(path, nowait)
+  local all = {}
+  if raw then
+    local err
+    all, err = decode(raw, path)
+    if not all then
+      return nil, err
+    end
+  end
+  self:_set_file(cal, year, raw, all, false)
+  return self.files[cal][year]
+end
+
+--- Recurring masters of all calendars (recurring.json). Returns: events, errors
+function Store:recurring_events()
+  local out, errs = {}, {}
+  for _, cal in ipairs(self:calendars()) do
+    local list, err = self:load_year(cal, "recurring")
+    if list then
+      vim.list_extend(out, list)
+    else
+      errs[#errs + 1] = err
+    end
+  end
+  return out, errs
+end
+
+--- For search: all year files of all calendars + recurring masters. Returns: events, errors
+function Store:all_events()
+  local out, errs = self:recurring_events()
+  for _, cal in ipairs(self:calendars()) do
+    for _, y in ipairs(self:years(cal)) do
+      local list, err = self:load_year(cal, y)
+      if list then
+        vim.list_extend(out, list)
+      else
+        errs[#errs + 1] = err
+      end
+    end
+  end
+  return out, errs
+end
+
+--- Whether any not-yet-read file needed to show year `year` holds an external (non-stale) lock.
+--- If so, load_year would wait synchronously for the lock, so the caller can skip waiting and retry later.
+function Store:is_locked(year)
+  for _, cal in ipairs(self:calendars()) do
+    for _, y in ipairs({ year, year - 1 }) do
+      if not (self.files[cal] and self.files[cal][y]) then
+        local lp = self:path(cal, y) .. ".lock"
+        if uv.fs_stat(lp) and not lock.is_stale(lp, vim.tbl_extend("keep", { now = self.clock }, lock.defaults)) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+--- Events of all calendars needed to show year Y: the Y file + (events in the Y-1 file whose end reaches into Y).
+--- nowait=true: read without waiting even if a lock is held.
+--- Returns: events, errors (list of strings)
+function Store:events_for_year(year, nowait)
+  local out, errs = {}, {}
+  for _, cal in ipairs(self:calendars()) do
+    local cur, err = self:load_year(cal, year, nowait)
+    if cur then
+      vim.list_extend(out, cur)
+    else
+      errs[#errs + 1] = err
+    end
+    local prev, perr = self:load_year(cal, year - 1, nowait)
+    if prev then
+      for _, ev in ipairs(prev) do
+        local e = ev["end"] or ev.start
+        if tonumber(e:sub(1, 4)) >= year then
+          out[#out + 1] = ev
+        end
+      end
+    else
+      errs[#errs + 1] = perr
+    end
+  end
+  return out, errs
+end
+
+function Store:_check_writable(cal)
+  if self:info(cal).readonly then
+    return nil, "calendar is readonly: " .. cal
+  end
+  return true
+end
+
+-- Write a year file after pruning tombstones
+function Store:_save(cal, year)
+  vim.fn.mkdir(vim.fs.joinpath(self.dir, cal), "p")
+  local cutoff = self:_stamp(self.clock() - TOMBSTONE_DAYS * 86400)
+  local tombs = {}
+  for _, t in ipairs(self.tombs[cal][year]) do
+    if (t.updated or "") >= cutoff then
+      tombs[#tombs + 1] = t
+    end
+  end
+  self.tombs[cal][year] = tombs
+  local all = vim.list_extend(vim.list_slice(self.files[cal][year]), tombs)
+  local content = serialize(year, all)
+  local ok, err = write_atomic(self:path(cal, year), content)
+  if not ok then
+    return nil, err
+  end
+  self.raw[cal][year] = content
+  return true
+end
+
+function Store:_mark(cal, year)
+  self.dirty = self.dirty or {}
+  self.dirty[#self.dirty + 1] = { cal, year }
+end
+
+function Store:_flush()
+  local dirty = self.dirty
+  self.dirty = nil
+  for _, d in ipairs(dirty or {}) do
+    if self.on_change then
+      self.on_change(d[1], d[2])
+    end
+  end
+end
+
+-- After acquiring the lock, merge if the disk differs from the in-memory baseline (§6.4 step 2)
+function Store:_sync(cal, year)
+  local path = self:path(cal, year)
+  local raw = read_file(path, true)
+  if raw == self.raw[cal][year] then
+    return true
+  end
+  local all, err = {}, nil
+  if raw then
+    all, err = decode(raw, path)
+    if not all then
+      return nil, err
+    end
+  end
+  self:_set_file(cal, year, raw, all, true)
+  self:_mark(cal, year)
+  return true
+end
+
+--- Lock files={ {cal, year}, ... } (ascending order) + merge, then run fn(). fn returns true | nil, err
+function Store:_write(files, fn)
+  local entries = {}
+  for _, f in ipairs(files) do
+    vim.fn.mkdir(vim.fs.joinpath(self.dir, f[1]), "p")
+    entries[#entries + 1] = { cal = f[1], key = f[2], path = self:path(f[1], f[2]) }
+  end
+  local handles, err = lock.acquire_many(entries, { now = self.clock, on_wait = self.on_lock_wait })
+  if not handles then
+    return nil, err
+  end
+  local ok, res, rerr = pcall(function()
+    for _, e in ipairs(entries) do
+      local sok, serr = self:_sync(e.cal, e.key)
+      if not sok then
+        return nil, serr
+      end
+    end
+    return fn()
+  end)
+  lock.release(handles)
+  self:_flush()
+  if not ok then
+    error(res, 0)
+  end
+  return res, rerr
+end
+
+--- Apply external changes (for watch/FocusGained). Only years loaded in memory. Returns: changed(bool) | nil, err
+function Store:refresh(cal, year)
+  if not (self.files[cal] and self.files[cal][year]) then
+    return false
+  end
+  local path = self:path(cal, year)
+  local raw = read_file(path)
+  if raw == self.raw[cal][year] then
+    return false -- our own write, or no change
+  end
+  local all, err = {}, nil
+  if raw then
+    all, err = decode(raw, path)
+    if not all then
+      return nil, err
+    end
+  end
+  self:_set_file(cal, year, raw, all, false)
+  self:_mark(cal, year)
+  self:_flush()
+  return true
+end
+
+--- Apply external changes to recurring.json (for watch)
+function Store:refresh_recurring(cal)
+  return self:refresh(cal, "recurring")
+end
+
+--- Drop the cache when a calendar directory disappears
+function Store:forget(cal)
+  self.files[cal], self.tombs[cal], self.raw[cal] = nil, nil, nil
+  for id, loc in pairs(self.loc) do
+    if loc.cal == cal then
+      self.loc[id] = nil
+    end
+  end
+end
+
+-- Storage file key: "recurring" for recurring events, otherwise the start year
+local function start_year(ev)
+  local y = ev.start and ev.start:match("^(%d%d%d%d)%-%d%d%-%d%d")
+  if y and ev.rrule then
+    return "recurring"
+  end
+  return y and tonumber(y)
+end
+
+local function remove_by_id(list, id)
+  for i, x in ipairs(list) do
+    if x.id == id then
+      table.remove(list, i)
+      return x
+    end
+  end
+end
+
+-- Replace the entry with the same id in list (append if missing)
+local function put(list, ev)
+  remove_by_id(list, ev.id)
+  list[#list + 1] = ev
+end
+
+function Store:_tombstone(cal, year, ev)
+  put(self.tombs[cal][year], { id = ev.id, start = ev.start, deleted = true, updated = self:_stamp() })
+end
+
+--- Add an event (default calendar if ev.calendar is omitted). keep_updated=true keeps ev.updated even when removing a tombstone
+--- (for rolling back a failed multi-event operation). Returns: ev | nil, err
+function Store:add(ev, keep_updated)
+  ev.calendar = ev.calendar or self.default_calendar
+  ev.id = ev.id or M.new_id()
+  ev.updated = ev.updated or self:_stamp()
+  local year = start_year(ev)
+  if not year then
+    return nil, "invalid start date: " .. tostring(ev.start)
+  end
+  local ok, err = self:_check_writable(ev.calendar)
+  if not ok then
+    return nil, err
+  end
+  local list
+  list, err = self:load_year(ev.calendar, year)
+  if not list then
+    return nil, err
+  end
+  ok, err = self:_write({ { ev.calendar, year } }, function()
+    if remove_by_id(self.tombs[ev.calendar][year], ev.id) and not keep_updated then
+      ev.updated = self:_stamp() -- the write that undoes a delete must be newer than the tombstone
+    end
+    put(self.files[ev.calendar][year], ev)
+    self.loc[ev.id] = { cal = ev.calendar, year = year }
+    return self:_save(ev.calendar, year)
+  end)
+  if not ok then
+    return nil, err
+  end
+  return ev
+end
+
+--- Update an existing event. If the start year or ev.calendar changes, move it between files (tombstone in the original file). Returns: true | nil, err
+function Store:update(ev)
+  local loc = self.loc[ev.id]
+  if not loc then
+    return nil, "unknown event id: " .. tostring(ev.id)
+  end
+  ev.calendar = ev.calendar or loc.cal
+  local year = start_year(ev)
+  if not year then
+    return nil, "invalid start date: " .. tostring(ev.start)
+  end
+  for _, cal in ipairs({ loc.cal, ev.calendar }) do
+    local ok, err = self:_check_writable(cal)
+    if not ok then
+      return nil, err
+    end
+  end
+  local dst, err = self:load_year(ev.calendar, year)
+  if not dst then
+    return nil, err
+  end
+  local moved = loc.cal ~= ev.calendar or loc.year ~= year
+  return self:_write({ { loc.cal, loc.year }, { ev.calendar, year } }, function()
+    remove_by_id(self.files[loc.cal][loc.year], ev.id)
+    if moved then
+      self:_tombstone(loc.cal, loc.year, ev)
+    end
+    remove_by_id(self.tombs[ev.calendar][year], ev.id)
+    put(self.files[ev.calendar][year], ev)
+    self.loc[ev.id] = { cal = ev.calendar, year = year }
+    local ok, serr = self:_save(ev.calendar, year) -- write the destination first to avoid data loss
+    if ok and moved then
+      ok, serr = self:_save(loc.cal, loc.year)
+    end
+    return ok, serr
+  end)
+end
+
+--- Replace a whole calendar with by_year[year] = { ev, ... } (for external imports; works on readonly calendars too).
+--- Removes all existing events without leaving tombstones. Returns: true | nil, err
+function Store:replace_calendar(cal, by_year)
+  local years = {}
+  for _, y in ipairs(self:years(cal)) do
+    years[y] = true
+  end
+  for y in pairs(by_year) do
+    years[y] = true
+  end
+  local files = {}
+  for y in pairs(years) do
+    local _, err = self:load_year(cal, y)
+    if err then
+      return nil, err
+    end
+    files[#files + 1] = { cal, y }
+  end
+  table.sort(files, function(a, b)
+    return a[2] < b[2]
+  end)
+  return self:_write(files, function()
+    for id, loc in pairs(self.loc) do
+      if loc.cal == cal then
+        self.loc[id] = nil
+      end
+    end
+    for _, f in ipairs(files) do
+      local y, list = f[2], {}
+      for i, ev in ipairs(by_year[f[2]] or {}) do
+        ev.calendar, ev.updated = cal, self:_stamp()
+        list[i] = ev
+        self.loc[ev.id] = { cal = cal, year = y }
+      end
+      self.files[cal][y], self.tombs[cal][y] = list, {}
+      local ok, err = self:_save(cal, y)
+      if not ok then
+        return nil, err
+      end
+    end
+    return true
+  end)
+end
+
+--- Delete by id (records a tombstone). Returns: true | nil, err
+--- Look up an event by id in the files loaded in memory (including events of other years not in the model). nil if missing
+function Store:get(id)
+  local loc = self.loc[id]
+  for _, ev in ipairs(loc and self.files[loc.cal][loc.year] or {}) do
+    if ev.id == id then
+      return ev
+    end
+  end
+end
+
+function Store:remove(id)
+  local loc = self.loc[id]
+  if not loc then
+    return nil, "unknown event id: " .. tostring(id)
+  end
+  local ok, err = self:_check_writable(loc.cal)
+  if not ok then
+    return nil, err
+  end
+  return self:_write({ { loc.cal, loc.year } }, function()
+    local ev = remove_by_id(self.files[loc.cal][loc.year], id)
+    if not ev then
+      return nil, "unknown event id: " .. tostring(id) -- already deleted externally
+    end
+    self.loc[id] = nil
+    self:_tombstone(loc.cal, loc.year, ev)
+    return self:_save(loc.cal, loc.year)
+  end)
+end
+
+return M

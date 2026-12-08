@@ -1,0 +1,658 @@
+*calendric.txt*  Calendar-based schedule management plugin for Neovim
+
+==============================================================================
+CONTENTS                                                  *calendric-contents*
+
+  1. Introduction ................................ |calendric-intro|
+  2. Getting started ............................. |calendric-setup|
+  3. Configuration ............................... |calendric-config|
+  4. Commands .................................... |calendric-commands|
+  5. Keymaps / actions ........................... |calendric-keymaps|
+  6. Editing events .............................. |calendric-editing|
+  7. Search ...................................... |calendric-search|
+  8. Recurring events ............................ |calendric-recurrence|
+  9. Time zones .................................. |calendric-timezone|
+ 10. File format / lock convention (for tools) ... |calendric-format|
+ 11. Highlight groups ............................ |calendric-highlights|
+
+==============================================================================
+1. Introduction                                              *calendric-intro*
+
+Provides month / week / day views, a virtual cursor (move between dates with
+`hjkl`), events spanning multiple days, event CRUD, search, recurring events
+(RRULE), time zones, and file-based storage (external change detection,
+locking). Requires Neovim 0.10+. No external dependencies (Lua only).
+
+==============================================================================
+2. Getting started                                           *calendric-setup*
+
+Calling `setup()` is optional (defaults are used if omitted). >lua
+    require("calendric").setup({ week_start = 1, hide_weekend = false })
+<
+`:Calendric` opens the month view (today) in the current window. The calendar
+buffer has `filetype=calendric`, `buftype=nofile`, `modifiable=false`. The
+real cursor is hidden via `guicursor` (`CalendricHiddenCursor`) and restored
+when leaving the buffer.
+
+==============================================================================
+3. Configuration                                            *calendric-config*
+
+Defaults: >lua
+    require("calendric").setup({
+      storage = { dir = nil },   -- nil = ~/.calendric (Windows: %LOCALAPPDATA%\.calendric)
+      calendars = {},            -- see |calendric-calendars|
+      default_calendar = "default",
+      timezone = nil,            -- nil = auto-detect the OS local time zone
+      extra_timezones = {},      -- additional time zones to show (IANA names)
+      tzdata = "bundled",        -- "bundled" | "system"
+      week_start = 1,            -- 1=Monday, 0=Sunday
+      hide_weekend = false,      -- true: hide Sat/Sun in the month/week views
+      default_view = "month",
+      cell_height = "auto",      -- month view cell height. "auto" fits 5 weeks in the window; only busy
+                                 -- weeks grow, up to the height that still shows 3 weeks (+N on overflow). A number is fixed
+      slot_minutes = "auto",     -- week/day view time step. "auto" picks 10/15/20/30/60 minutes to fill the window height;
+                                 -- a number (10-60, in 5-minute steps) is fixed (invalid values fall back to "auto")
+      day_start = 7, day_end = 20, -- default visible time range of the week/day views
+      day_detail_min_width = 30, -- minimum width of the right detail panel (shown at the bottom if narrower)
+      border = "single",
+      theme = nil,               -- nil = follow vim 'background' | "light" | "dark"
+      border_fade = 0.5,         -- 0-1: ratio for blending month/week view borders toward the background (0 = FloatBorder as is)
+      round_corners = false,     -- true: month/week view border corners become ╭ ╮ ╰ ╯
+      span_continuation = "repeat", -- "repeat" (title on continuation pieces too) | "arrow" (title omitted)
+      confirm_delete = true,     -- confirmation window before `x` deletes (`y` deletes, `n`/`<Esc>` cancels)
+      holidays = {},             -- |calendric-holidays|
+      holiday_calendars = { "holidays" }, -- holiday calendars skipped by events with skip_weekend = "weekend+holiday"
+      keymaps = {},              -- |calendric-keymaps|
+      visual_keymaps = {},       -- keys for visual mode only (|calendric-visual|)
+      colors = { coral = { bg = "#FFB3BA", accent = "#E07A84" }, ... }, -- |calendric-highlights|
+      colors_dark = { coral = { bg = "#B86B72", accent = "#E88D96" }, ... }, -- dark mode palette
+    })
+<
+                                                         *calendric-calendars*
+Calendars ~
+A calendar is one subdirectory of the storage root, and its name is the
+directory name. Directories not in the settings are detected automatically
+(default color, visible). >lua
+    calendars = {
+      default = { name = "Personal", color = "blue" },
+      work = { name = "Work", color = "red" },
+      ["google-family"] = { name = "Family", color = "green", readonly = true },
+    },
+    default_calendar = "default",
+<
+- Event color precedence: event `color` > calendar `color` > `CalendricEvent`.
+- Calendars with `readonly = true` cannot be edited/deleted from/moved into
+  (intended for external sync only).
+- Hidden calendars have their files loaded but are excluded from rendering and
+  search. Toggle visibility with `:Calendric calendars` or the `gC` key.
+
+                                                           *calendric-session*
+Sessions ~
+`:mksession` saves the calendar window, and `:source Session.vim` reopens the
+calendar in the same window. To also restore the view and cursor date,
+'sessionoptions' must contain `globals` and `blank` (without `globals` it
+opens in the default state). Sessions without a calendar window are not
+affected.
+
+                                                          *calendric-holidays*
+Holidays ~
+`:Calendric holidays` fetches public holidays from the Nager.Date API
+(https://date.nager.at) and stores them as yearly all-day events (with
+local-language names) in the read-only `holidays` calendar. Each run clears
+the existing `holidays` contents and recreates them. Consecutive holidays are
+merged into one multi-day event even if their names differ, with titles joined
+by ", ". If any request fails, the existing data is left untouched. Requests
+are asynchronous and do not block editing. >lua
+    holidays = {
+      country = nil,       -- ISO 3166 country code. nil = guess from the locale (region settings such as LC_MONETARY/LC_TIME > LANG)
+      calendar = "holidays", -- calendar name to store into (registered as read-only automatically if not in the settings)
+      years_before = 1,    -- number of past years, relative to this year
+      years_after = 2,     -- number of future years, relative to this year
+      refresh_days = nil,  -- auto-refresh interval (days). nil/0 = manual runs only
+    },
+<
+- Uses `curl` by default. On Windows, if `curl` is missing or the request
+  fails, Windows PowerShell's (`powershell.exe`) `Invoke-WebRequest` is used.
+- If the country cannot be determined from the locale (`C`, `POSIX`, etc.),
+  `holidays.country` must be set.
+- With `refresh_days` set, opening the calendar quietly refreshes the
+  holidays once the interval has passed since the last fetch
+  (`holidays/fetched`).
+- Holidays that apply only to some regions are excluded.
+
+Other ~
+- `hide_weekend`: the month/week views show 5 columns (Mon-Fri). Not applied
+  to the day view. The virtual cursor skips weekends, and events that exist
+  only on the weekend are tallied in the Friday cell as `+주말N` ("+weekend
+  N"). Moving to a weekend date via `goto`/search switches to the day view.
+- `span_continuation`: how span events continuing across weeks are shown.
+  The start and end of a span are marked with accent-colored cells instead
+  of symbols: the first piece has its leftmost cell accented, the last piece
+  its rightmost cell, and continuing sides keep the background color.
+- `tzdata`: see |calendric-timezone|.
+
+==============================================================================
+4. Commands                                               *calendric-commands*
+
+                                                                  *:Calendric*
+:Calendric                  Open the calendar (month view by default, today).
+:Calendric goto {date}      Go to the given date. `2026-11-02`, `11-02`,
+                            `+3d`, `-1w`, `next friday`, etc.
+:Calendric view {month|week|day}
+                            Switch views (keeps the virtual cursor date).
+:Calendric add {spec}       Quick-add an event.
+                              `:Calendric add 2026-11-02..05 13:00 Title`
+                              `:Calendric add 11-02 13:00-14:00 Title`
+                            `{date}[..{end}] [HH:MM[-HH:MM]] {title}`. Without
+                            a time it is an all-day event. The end date may
+                            be written as just the day, like `..05`.
+:Calendric search {pattern} Open the search results as a quickfix list and
+                            also start `n`/`N` search.
+:Calendric weekend          Toggle weekend display.
+:Calendric calendars        Toggle calendar visibility (`vim.ui.select`).
+:Calendric reload           Re-read the storage from scratch.
+:Calendric holidays         Fetch public holidays from the web
+                            (|calendric-holidays|).
+:Calendric theme [{light|dark|auto}]
+                            Switch the color mode (|calendric-highlights|).
+                            Without an argument, toggles light/dark; `auto`
+                            follows vim 'background'. Applied immediately.
+
+Subcommand names and the `view`/`theme` arguments support command-line
+completion. Running `goto`/`view` etc. while no calendar is open opens the
+calendar first.
+
+==============================================================================
+5. Keymaps / actions                                       *calendric-keymaps*
+
+Buffer-local mappings active only in the calendar buffer. All can be
+redefined with `keymaps`; a value is a key string, a list of keys, or `false`
+(disabled). List values are replaced, not merged. >lua
+    require("calendric").setup({
+      keymaps = {
+        new = { "a", "o" },
+        delete = false,
+        next_month = "J",
+      },
+    })
+<
+You can also map `require("calendric.actions").<action>()` directly.
+
+Action            Default key      Description ~
+`left` `down` `up` `right`  `h` `j` `k` `l`   Move between dates. In the week/day views `j`/`k` move time slots
+`top`             `gg`             Week/day views: top (all-day area)
+`bottom`          `G`              Week/day views: last time slot
+`week_start`      `0` `^`          Start of the week
+`week_end`        `$`              End of the week (Friday with `hide_weekend`)
+`next_month` `prev_month`  `]m` `[m`   Next/previous month
+`next_year` `prev_year`    `]y` `[y`   Next/previous year
+`today`           `t`              Today
+`new`             `a`              New event
+`edit`            `i` `<CR>`       Edit event
+`delete`          `x`              Delete event (`confirm_delete`)
+`operator_delete` `operator_delete_overlap`  `d` `D`   Delete events in a range (|calendric-operators|)
+`operator_change` `operator_change_overlap`  `c` `C`   Delete events in a range and add a new event
+`operator_yank` `operator_yank_overlap`      `y` `Y`   Copy events in a range
+`paste`           `p`              Paste deleted or copied events (|calendric-paste|)
+`select_toggle`   `v`              Start/end visual mode (|calendric-visual|)
+`select_row`      `V`              Start/end linewise visual mode
+`select_col`      `<C-v>`          Start/end blockwise visual mode
+`select_clear`    `<Esc>`          End visual mode (cancels a move in move mode)
+`undo`            `u`              Undo the last change (session memory only)
+`redo`            `<C-r>`          Redo an undone change (cleared on a new change)
+`next_event` `prev_event`  `<Tab>` `<S-Tab>`   Cycle the event selection within a cell (month view only)
+`goto_next_event` `goto_prev_event`  `]e` `[e`  Go to the next/previous event (week/day views only)
+`view_month`      `gm`             Month view
+`view_week`       `gw`             Week view
+`view_day`        `gd`             Day view
+`search`          `/`              Search events (forward)
+`search_back`     `?`              Search events (backward)
+`search_next`     `n`              Next match
+`search_prev`     `N`              Previous match
+`detail`          `K`              Event detail float
+`toggle_weekend`  `zw`             Toggle weekend display
+`toggle_panel`    `zp`             Turn the detail panel on/off (|calendric-panel|)
+`calendars`       `gC`             Toggle calendar visibility
+`reload`          `R`              Reload the storage
+`scroll_down` `scroll_up`  `<C-e>` `<C-y>`  Virtual scroll (1 line; the panel if the day view has a detail panel)
+`page_down` `page_up`      `<C-f>` `<C-b>`  Virtual scroll (1 screen; the panel if the day view has a detail panel)
+`wheel_down` `wheel_up`    `<ScrollWheelDown/Up>`  Mouse scroll
+`click`           `<LeftMouse>`    Move to the clicked date (slot in the week/day views), selecting the event if over one
+`double_click`    `<2-LeftMouse>`  Edit the event if over one; on an empty cell, new event on that date
+`close`           `gq`             Close
+
+Note: a key that is a prefix of another keymap runs after waiting
+`'timeoutlen'`. For example, with `delete = { "dd", "x" }`, `dd` deletes a
+single event and `d` becomes a prefix of `dd`, acting as an operator after
+the delay.
+
+Mouse mappings require the `'mouse'` option (no error if it is off).
+`click`/`double_click` can be disabled with `false` or remapped like any
+other keymap.
+
+                                                         *calendric-operators*
+Operators ~
+After `d` `c` `y`, a motion key applies the operator to that range; pressing
+the same key again (`dd`) applies it to the whole line. Lowercase targets
+only events fully contained in the range; uppercase (`D` `C` `Y`) also
+includes overlapping events (`Dl`, `DD`). The motion key is awaited without a
+timeout, and `<Esc>` or a non-motion key cancels. Counts are written as
+`2dd`, `d3l`, `2d3l` (6 cells).
+  - `l` `h` `0` `^`: range excluding the end moved to. `dl` is the cursor
+    cell, `dh` the cell just before it, `d0` from the start of the week up to
+    just before the cursor
+  - `$`: from the cursor to the end of the week
+  - `j` `k` and repeating the same key: linewise (`dj` is the cursor line and
+    the next line)
+  - Month view: a cell is one day, a line is one week. `]m` `[m` `]y` `[y`
+    `t` can be used too (range excluding the end moved to).
+  - Week/day views: a cell is one time slot, a line is the same slot on all
+    visible days. `gg` `G` (linewise) can be used too. Horizontal motions do
+    not go beyond the visible dates. Events longer than a slot are not
+    deleted by `dl` `dd`, so use `Dl` `DD`.
+  - `hide_weekend`: horizontal ranges end at the visible days (`dl` on a
+    Friday covers only Friday).
+
+`d` `D` delete without confirmation and report how many were deleted. After
+closing the calendar, `u` can no longer undo. `c` `C` behave as in visual
+mode (|calendric-visual|).
+
+                                                             *calendric-paste*
+Copy and paste ~
+Events copied with `y` `Y`, or deleted with `d` `D` `x` `c` etc., are stored
+in a single register (until Neovim exits, only the latest) and can be pasted
+any number of times with `p`.
+  - The start of the range is aligned to the cursor and the gaps between
+    events are kept. Events taken linewise (`yy` `dd` `V`) keep their weekday
+    and are placed in the cursor's week (those taken in the day view are
+    aligned to the cursor date).
+  - A single event deleted with `x` in normal mode starts at the cursor.
+  - Taken from a week/day view time slot and pasted on a time slot, the time
+    moves too (timed events deleted with `x` move regardless of the view
+    they were taken in). Otherwise the original time is kept.
+  - Added as new events in the same calendar. Events of read-only calendars
+    go to the default calendar, and occurrences of recurring events become
+    regular, non-recurring events.
+  - Deleting "this and following occurrences" or "all occurrences" of a
+    recurring event with `x` clears the register.
+  - Events deleted with `c` etc. go into the register when the new event is
+    saved.
+  - `p` in visual mode deletes fully contained events and pastes at the
+    selection start. The deleted events go into the register (if there are
+    none, the register is unchanged).
+
+                                                            *calendric-visual*
+visual mode ~
+Start with `v` `V` `<C-v>`; moving the cursor selects from the start point to
+the cursor. Pressing another mode's key switches modes while keeping the
+start point; pressing the same key or `<Esc>`, or switching views, ends it.
+The selection is shown with `CalendricSelected`.
+  - Month view: `v` consecutive dates, `V` whole weeks (lines), `<C-v>` a
+    week × weekday block
+  - Week/day views (by time slot): `v` continuous time from the start point
+    to the cursor (including all dates in between if on different days), `V`
+    the same slot rows on all visible days, `<C-v>` a date × slot block. The
+    all-day area is one row above the first slot. In a `v` spanning
+    different days, an end in the all-day area means that whole day.
+  - `hide_weekend`: `v` includes hidden weekends in between (so does a
+    multi-week `V` in the month view); otherwise weekends are excluded.
+    Events only on hidden weekends are not deleted.
+
+Keys for visual mode are redefined with `visual_keymaps` (same format as
+`keymaps`) and take precedence over `keymaps` only during visual mode.
+
+Action                        Key      Description ~
+`visual_swap`                 `o`      Keep the selection and move the cursor to the other end
+`visual_add`                  `A` `I`  Add an event filled with the selection's dates (and times)
+`visual_nop`                  `a` `i`  Do nothing (blocks normal mode add/edit).
+                                       If the same key is assigned to another visual action, that action wins
+`visual_change`               `c`      Delete all fully contained events and add a new event
+`visual_change_overlap`       `C`      Delete all overlapping events and add a new event
+`visual_change_pick`          `s`      Pick among fully contained events to delete and add a new event
+`visual_change_pick_overlap`  `S`      Pick among overlapping events to delete and add a new event
+`visual_yank`                 `y`      Copy fully contained events
+`visual_yank_overlap`         `Y`      Copy overlapping events
+`visual_delete`               `d`      Delete all fully contained events
+`visual_delete_overlap`       `D`      Delete all overlapping events
+`visual_delete_pick`          `x`      Pick among fully contained events to delete
+`visual_delete_pick_overlap`  `X`      Pick among overlapping events to delete
+
+- `d` `D` delete immediately regardless of `confirm_delete`. In the picker of
+  `x` `X` `s` `S`, mark several with `<Space>` and confirm with `<CR>` (the
+  current line if nothing is marked). Cancelling the picker does nothing.
+- Recurring events have only the affected occurrences excluded; events of
+  read-only calendars are skipped.
+- In the week/day views, single-day timed events are judged by time and
+  all-day events by whether the all-day area is selected. Multi-day timed
+  events qualify by either.
+- `c` `C` `s` `S` delete and add together when the edit window is saved
+  (nothing changes if cancelled). If there is nothing to delete, they only
+  add.
+- When the selection splits into several spans, as with a block, `A` `I` `c`
+  `C` `s` `S` prompt only for a title and add one event per span. The end of
+  a day (24:00) is filled in as 23:59.
+- Everything is undone with a single `u`, and applying ends visual mode.
+
+`<Tab>` `<S-Tab>` work only in the month view and do nothing in the week/day
+views.
+
+In the week/day views, `]e` `[e` go to the next/previous event from the
+cursor:
+- The order is chronological: within a day, the all-day area (in all-day row
+  order) → time slots (by start slot, and in the day view by overlap lane).
+  Multiple events in the same cell are selected one at a time.
+- If there are no more on the cursor date, it searches past the date (the
+  week, in the week view) within one year, and does nothing if none is found
+  (it does not wrap around to the start/end).
+- In the week view, multi-day events stop only on their start date. The week
+  view with `hide_weekend` skips hidden weekends, and events starting on a
+  weekend and continuing stop on the day after the weekend. The day view
+  stops at every event visible that day (including events continuing from
+  the previous day).
+- Does nothing in the month view.
+
+In the all-day area of the week/day views, multi-day events show their
+off-screen start/end dates with the weekday to the right of the title:
+`27(금) - 30(목)`, `- 30(목)` (from the visible days to the 30th),
+`27(금) -` (from the 27th to the visible days). Weekday names are in Korean
+(일 월 화 수 목 금 토 = Sun-Sat). The year/month is omitted when it matches
+the visible days (otherwise `12/2(수)`, `2027/1/3(일)`), and nothing is shown
+if both start and end are visible. If the width is short, the title is
+shortened first.
+
+In the all-day area of the week view, `j`/`k` step through the all-day event
+rows one at a time before moving to the time slots. `h`/`l` move the date
+while keeping the row.
+
+In the day view the cursor sits on individual events:
+- `j`/`k`: step through all-day events one row at a time, then move to the
+  time slots.
+- `h`/`l`: move between time-overlapping events drawn side by side, and go
+  to the previous/next day from the leftmost/rightmost one. In the all-day
+  area they move the date directly.
+- If there is a detail panel (|calendric-panel|), `<C-e>` `<C-y>` `<C-f>`
+  `<C-b>` scroll the detail panel contents.
+
+                                                             *calendric-panel*
+The detail panel is turned on and off with `zp` (`toggle_panel`). It is off
+by default, and its on/off state persists across view switches. In all of
+the month/week/day views, a detail panel for the cursor date is attached on
+the right (width: 40% in the day view, 30% in the month/week views). If that
+width is narrower than `day_detail_min_width`, it is attached at the bottom
+of the window at 35% of the window height (fixed while scrolling; the cursor
+is never hidden behind the panel). It is hidden if the bottom panel body
+would have fewer than 3 lines or the calendar height would drop below 10
+lines.
+- A single cell collecting the detail text (description) of all events on
+  the cursor date. Events are ordered by the all-day area (multi-day events,
+  then all-day events), then timed events by start time. Each event has a
+  title line (with the time for timed events) followed by its description,
+  separated by blank lines; events without a description are left out.
+  Lines longer than the panel width wrap to the line's indent (for list
+  lines, the column where the body starts after a marker like `-` or `1.`).
+- Moving the cursor updates the contents and emphasis, and changing the date
+  scrolls the panel back to the top.
+- Title lines are painted with `CalendricPanelTitle`, and titles of
+  emphasized events with `CalendricPanelTitleCursor`. Emphasized events: the
+  picked event (month view `<Tab>`, week/day view `]e`/`[e`, click) if any,
+  otherwise the events in the cursor cell (week/day view all-day row or time
+  slot). In the month view nothing is emphasized if no event is picked or
+  the cursor cell is empty.
+- The mouse wheel scrolls the panel when the pointer is over it, otherwise
+  the calendar. Key scrolling (`<C-e>` etc.) moves the panel only in the day
+  view. Clicking on the panel does not select a calendar cell.
+- Editing is done with the `i`/`<CR>` edit float on an event.
+`/`, `?` are event searches, not normal buffer searches (|calendric-search|).
+
+==============================================================================
+6. Editing events                                          *calendric-editing*
+
+`new`/`edit` open an edit buffer (`filetype=calendric-edit`) in a float.
+Save with `:w`, cancel with `q`. The float is centered inside the window
+where the calendar is open. `<CR>` opens a color preview picker on the
+`color:` line, a skip mode picker (weekend / weekend+holiday / no skip) on the
+`skip_weekend:` line, and starts editing the value (insert) on other lines. >
+    title: Project review
+    start: 2026-11-02
+    end:   2026-11-05
+    time:  13:00-14:00     # all-day if omitted
+    color: red             # highlight group or palette name
+    tags:  work, jira
+    calendar: work
+    rrule: FREQ=WEEKLY;BYDAY=MO,WE
+    skip_weekend: weekend  # weekend | weekend+holiday | (empty = no skip)
+    exdate: 2026-11-04     # dates not to show for a regular event (comma separated; use rrule for recurring events)
+    ---
+    Description (free text)
+<
+- `rrule` aliases: `daily` `weekly` `monthly` `yearly` `weekdays`.
+- Changing `calendar` moves the event to another calendar.
+- If the event being edited was changed externally, saving warns and asks
+  for a choice (overwrite/cancel).
+- The default `tz` of a new event is the current OS local time zone.
+
+==============================================================================
+7. Search                                                   *calendric-search*
+
+`/` `?` match the entered pattern against titles/descriptions/tags (Lua
+pattern or vim regex, respecting `'ignorecase'`/`'smartcase'`). `n`/`N` move
+the virtual cursor to the date of the next/previous matching event (including
+months/years not on screen). Matching events are highlighted with
+`CalendricSearch`, which `:nohlsearch` clears. A recurring event is matched
+once (its master), and `n`/`N` move to the date of the next occurrence.
+`:Calendric search {pattern}` also provides the results as a quickfix list
+(for recurring events, the date of the first non-excluded occurrence).
+
+==============================================================================
+8. Recurring events                                     *calendric-recurrence*
+
+Full RRULE (RFC 5545 §3.3.10) support: `FREQ` (DAILY/WEEKLY/MONTHLY/YEARLY),
+`INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (including ordinals such as `-1FR`),
+`BYMONTHDAY` (including negative values), `BYMONTH`, `BYYEARDAY`, `BYWEEKNO`,
+`BYSETPOS`, `WKST`. Sub-daily frequencies (`HOURLY`/`MINUTELY`/`SECONDLY`)
+are not supported.
+
+- Occurrences are expanded on the wall clock of the event `tz`, so the same
+  time is kept across DST transitions. Recurring events are marked with `↻`
+  in cells.
+- Scope when editing/deleting (the picker shows these in Korean): `이번 회차만`
+  (this occurrence only) / `이후 모든 회차` (this and following occurrences)
+  / `모든 회차` (all occurrences).
+  - Deleting this occurrence only: adds the original start date to the
+    master's `exdate`.
+  - Editing this occurrence only: adds to `exdate` + creates a separate
+    regular event with `parent`/`recurrence_id` in the year file of the
+    edited start date.
+  - This and following occurrences: sets `UNTIL` (the day before that
+    occurrence) on the master + splits off a new recurring event.
+  - When deleting following/all occurrences, if there are edited occurrences
+    (overrides), a confirmation window asks whether to delete them too: `y`
+    deletes them as well, `n` keeps them, `<Esc>` cancels the deletion.
+
+==============================================================================
+9. Time zones                                             *calendric-timezone*
+
+- `start`/`end` of timed events are stored as wall-clock times in `tz` (an
+  IANA name). Timed events without `tz` and all-day events are floating (the
+  same value in any time zone).
+- Display uses the OS local time zone by default. It can be forced with
+  `timezone = "Asia/Seoul"`. Detection order: the `TZ` environment variable
+  > the `/etc/localtime` link > `/etc/timezone` > `timedatectl` (the registry
+  on Windows) > a fixed offset (one warning). Detection runs once at startup
+  and is cached.
+- `extra_timezones = { "UTC", "America/Los_Angeles" }`: adds columns to the
+  week/day view time scale and shows the times alongside in details. The
+  month view shows local time only.
+- `tzdata = "bundled"`: IANA data bundled with the plugin
+  (`lua/calendric/tz/data.lua`, generated by `scripts/gen_tzdata`).
+  `"system"`: reads TZif files directly from `$TZDIR` or `/usr/share/zoneinfo`
+  on Linux/macOS (always bundled on Windows).
+- DST boundaries: a nonexistent time is interpreted as the post-transition
+  time, and an ambiguous time with the earlier (DST) offset.
+
+==============================================================================
+10. File format / lock convention                           *calendric-format*
+
+The format and lock convention are public so that external tools (Google
+Calendar sync, etc.) can modify the storage files directly. Character
+encoding is UTF-8, line endings are LF.
+
+Directory layout ~
+>
+    ~/.calendric/                    (Windows: %LOCALAPPDATA%\.calendric\)
+      default/
+        2026.json
+        recurring.json
+      work/
+        2025.json
+        2026.json
+        recurring.json
+<
+- Calendar = a subdirectory of the root. Its name is the calendar name (event
+  data has no calendar field).
+- Events are stored in the year file of their start date (`start`). Spans
+  crossing years exist only in the start year file.
+- Recurring masters are stored in `recurring.json`.
+
+File format ~
+>json
+    { "version": 1, "year": 2026,
+      "events": [ { "id": "...", "title": "...", "start": "2026-11-02",
+                    "end": "2026-11-05" } ] }
+<
+`recurring.json` has the same format without `year`.
+
+Event fields ~
+    `id`        string   Unique ID (ULID/UUID). Generated so as not to collide with external tools.
+    `title`     string
+    `start`     string   "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM"
+    `end`       string?  Inclusive. Same as `start` if omitted.
+    `tz`        string?  IANA time zone. Floating if omitted.
+    `all_day`   boolean
+    `color`     string?  Highlight group or palette name
+    `tags`      string[]?
+    `desc`      string?
+    `source`    string?  External sync origin (e.g. "google:abc123")
+    `updated`   string   ISO8601, for conflict resolution (`YYYY-MM-DDTHH:MM:SSZ`)
+    `rrule`     string?  Recurrence rule (e.g. "FREQ=MONTHLY;BYDAY=-1FR")
+    `skip_weekend` true|"weekend+holiday"? Not shown on Sat/Sun if true (= weekend);
+                with "weekend+holiday", also not on days with events in the `holiday_calendars`
+    `exdate`    string[]? Original start dates of excluded occurrences
+    `recurrence_id` string? Override event: original start date of the master occurrence
+    `parent`    string?  Override event: `id` of the recurring master
+    `deleted`   boolean? Tombstone marker
+
+Time notation: timed events are written as wall-clock times in `tz`. Offset
+notation written by external tools, such as `Z` or `+09:00`
+(`2026-11-02T04:00Z`), is also read. In that case, without `tz` the time is
+interpreted as UTC.
+
+Recurring event semantics ~
+- `start`/`end` refer to the first occurrence, and every occurrence keeps the
+  duration `end - start`.
+- `exdate`: original start dates of excluded occurrences (same notation as
+  `start`, e.g. "2026-11-11").
+- override: a regular event whose `parent` is the master `id` and whose
+  `recurrence_id` is the original start date of the occurrence it replaces.
+  The same date must also be added to the master's `exdate`. Overrides are
+  stored in year files.
+- `UNTIL` is `YYYYMMDD` or `YYYYMMDDTHHMMSS[Z]`. A date only is inclusive of
+  that date. With a time, it is compared in UTC if it has `Z`, otherwise on
+  the wall clock of the event `tz`. When splitting "this and following
+  occurrences", this plugin writes the day before the split occurrence as
+  `UNTIL=YYYYMMDD` and removes `COUNT`.
+
+tombstone ~
+Deletes are recorded as `{ "id", "start", "deleted": true, "updated": ... }`
+entries to prevent delete conflicts with external tools. The one with the
+newer `updated` wins. Tombstones are pruned after 30 days. External tools
+must turn an event into a tombstone instead of removing the entry for the
+deletion to propagate.
+
+Merging ~
+After acquiring the lock, the file is re-read; if it differs from the
+in-memory state, it is merged by `id`, with the newer `updated` taking
+precedence.
+
+Lock convention ~
+- Locks are per file: `{year}.json.lock`, `recurring.json.lock`.
+  Contents: `{"pid":1234,"host":"...","owner":"calendric.nvim","time":"2026-11-24T01:02:03Z"}`
+- When locking several files, acquire them in ascending order of (calendar
+  name, year, `recurring.json`) to avoid deadlocks.
+- Write procedure:
+  1. Create the lock file exclusively (`O_EXCL`, Lua
+     `uv.fs_open(lock, "wx")`). On failure, retry every 50ms for up to 2s.
+  2. After acquiring the lock, re-read the target file and merge.
+  3. Write to `{file}.tmp` and atomically replace with `rename`.
+  4. Delete the lock.
+- Stale lock: if `time` is 10s or older, or `pid` does not exist on the same
+  host, remove it and retry.
+- Reads need no lock (thanks to rename, partial writes are never seen). If a
+  lock exists, it is good practice to wait briefly until it is released.
+- On save, events are sorted by `start`, then `id`, and written indented
+  (git diff friendly).
+
+External change detection ~
+The plugin watches the storage root and each calendar directory
+(`fs_event`, 100ms debounce) to apply external edits, and also checks mtimes
+on `FocusGained`/`BufEnter`.
+
+==============================================================================
+11. Highlight groups                                    *calendric-highlights*
+
+All are defined with `default = true`, so colorschemes/users can override
+them (redefined on the `ColorScheme` event).
+
+Group                     Purpose                    Default link ~
+`CalendricBorder`         Borders                    `FloatBorder` foreground blended with the background by `border_fade`
+`CalendricHeader`         Weekday header             `Title`
+`CalendricMonth`          First-day-on-screen label  `Title`
+`CalendricDay`            Day numbers                Foreground of `Normal`
+`CalendricToday`          Today (month dates, week/day headers) `Special` foreground + bold/underline
+`CalendricWeekend`        Sat/Sun, `+주말N`          `Comment`
+`CalendricOtherMonth`     Dates of other months      `NonText`
+`CalendricCursor`         Virtual cursor             `Visual`
+`CalendricCursorEvent`    Week/day view virtual cursor `CalendricCursor` + a text color contrasting with the background
+`CalendricEvent`          Default event              `sky` background `#B8E0F6` (dark `#5E93B3`), text `#1E293B` (dark `#0B0F19`)
+`CalendricEventAccent`    Default event start/end cells `#6BAAD0` (dark `#82B9DB`)
+`CalendricEvent{Color}`   Events per color (`colors`) Palette `bg`, text `#1E293B` (dark `#0B0F19`)
+`CalendricEvent{Color}Accent` Start/end cells per color  Palette `accent`
+`CalendricNow`            Week/day view current time slot  `CursorLineNr`
+`CalendricNowSlot`        Week/day view current time slot background  `#fff1b8` (dark `#4a4531`)
+`CalendricSearch`         Search matches             `Search`
+`CalendricPanelTitle`     Detail panel event titles  `Title`
+`CalendricPanelTitleCursor` Detail panel titles of emphasized events `CalendricCursor`
+`CalendricSelected`       visual selection           `DiffChange`
+`CalendricHiddenCursor`   Hides the real cursor      `blend=100`
+
+If an event's `color` value is a highlight group name it is used as is; if it
+is a `colors` palette name, `CalendricEvent{Color}` is used. Without a color,
+the calendar color is used.
+
+Default palette (`colors`, name = { bg, accent }) ~
+`coral` #FFB3BA/#E07A84  `peach` #FFD1A9/#DF9A62  `lemon` #FFF0A6/#D9C25B
+`lime`  #D4F0B4/#95C464  `mint`  #B5EAD7/#68BA9D  `sky`   #B8E0F6/#6BAAD0
+`iris`  #C2CCF5/#7C8CD1  `lilac` #DEC2F5/#A77CD1  `rose`  #F7C6E0/#CE82AA
+`sand`  #E8DCC8/#B3A184
+The old names `red`/`green`/`blue`/`yellow` are the same as
+coral/lime/sky/lemon respectively. If a value is given as a string
+(background color), the accent is made by darkening the background. For
+events using a highlight group name as their color, the accent is likewise
+that group's background darkened.
+Dark mode palette (`colors_dark`, Muted Pastel) ~
+`coral` #B86B72/#E88D96  `peach` #BD8960/#E5AB7E  `lemon` #B5A454/#DEC96B
+`lime`  #82A65B/#A3CC78  `mint`  #5CA188/#7EC9AE  `sky`   #5E93B3/#82B9DB
+`iris`  #6F7CB3/#96A3DE  `lilac` #8E70AB/#B896D9  `rose`  #B06F92/#DB93BA
+`sand`  #998C76/#BFB199
+The color mode is set by the `theme` option (default nil = vim 'background')
+or `:Calendric theme`. Dark mode uses `colors_dark`, and names missing there
+use the `colors` values. Sat/Sun date colors follow the mode as well. Groups
+defined by the user are not overwritten when switching modes.
+The event text color is whichever has the higher contrast ratio against the
+background: the dark text above by default, `#F8FAFC` on dark backgrounds.
+The default dark palette all has contrast ratios of 4.5 or more.
+Accent cells: the start cell of an event (leftmost cell), the rightmost cell
+of the piece where a span ends, and the left vertical bar of timed events in
+the week/day views.
+
+ vim:tw=78:ts=8:ft=help:norl:

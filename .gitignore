@@ -1,0 +1,5 @@
+.*
+tests/deps/
+doc/tags
+nvim.log
+/.issues/
