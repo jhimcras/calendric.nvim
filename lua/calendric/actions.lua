@@ -961,6 +961,8 @@ function M.delete()
         do_delete()
       end
     end, s.win)
+  end, function(ev) -- events of read-only calendars such as holidays cannot be deleted
+    return editable(s, ev._occ and s.model.masters[ev._occ] or ev)
   end)
 end
 

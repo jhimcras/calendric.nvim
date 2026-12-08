@@ -140,6 +140,38 @@ T["delete confirmation dialog: y deletes, n/<Esc> cancels, undo restores"] = fun
   child.stop()
 end
 
+T["delete: read-only events on the same date are not offered, the writable one is confirmed directly"] = function()
+  local dir = H.tmpdir()
+  local hol = vim.json.encode({ version = 1, year = 2026, events = { { id = "H", title = "HolidayMarker", start = "2026-11-24", updated = "x" } } })
+  H.write(dir .. "/holidays/2026.json", hol)
+  H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = {
+    { id = "A", title = "PersonalTask", start = "2026-11-24", updated = "x" },
+  } }))
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 11, 24) end
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    vim.notify = function(msg) _G.last_msg = msg end
+  ]], dir))
+  child.lua([[vim.ui.select = function() error("vim.ui.select not expected") end]])
+  child.type_keys("x")
+  local f = floats()
+  eq(#f, 1)
+  assert(table.concat(f[1].lines, "\n"):find("Delete 'PersonalTask'?", 1, true), vim.inspect(f[1].lines))
+  child.type_keys("y")
+  eq(child.lua_get([[vim.tbl_keys(require("calendric").session.model.events)]]), { "H" })
+  eq(H.read(dir .. "/holidays/2026.json"), hol)
+  -- only the read-only event left: nothing to delete
+  child.type_keys("x")
+  eq(#floats(), 0)
+  assert(child.lua_get("_G.last_msg"):find("no editable events", 1, true))
+  eq(child.lua_get([[vim.tbl_keys(require("calendric").session.model.events)]]), { "H" })
+  child.stop()
+end
+
 T["confirm_delete=false: deletes without a prompt"] = function()
   start("{ confirm_delete = false }", { { id = "A", title = "등산", start = "2026-11-24" } })
   child.lua([[vim.ui.select = function() error("no prompt expected") end]])
