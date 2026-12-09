@@ -220,6 +220,49 @@ T["count movement: 2j is 2 weeks later, 3k 3 weeks earlier, 3l 3 days later, 2h 
   child.stop()
 end
 
+T["count movement: ]m [m ]y [y repeat count times from the original day, out-of-range years do not move"] = function()
+  start("{}")
+  local function cur() return child.lua_get([[require("calendric").session.cursor.date]]) end
+  child.type_keys("2]m")
+  eq(cur(), "2027-01-24")
+  child.type_keys("3[y")
+  eq(cur(), "2024-01-24")
+  child.type_keys("[m")
+  eq(cur(), "2023-12-24")
+  child.cmd("Calendric goto 2028-01-31")
+  child.type_keys("2]m")
+  eq(cur(), "2028-03-31") -- not clamped to Feb 29 on the way
+  child.type_keys("2]y")
+  eq(cur(), "2030-03-31")
+  child.type_keys("9999]y")
+  eq(cur(), "2030-03-31")
+  child.stop()
+end
+
+T["undo / redo: a message tells that a change was undone/redone"] = function()
+  start()
+  child.cmd("Calendric add 2026-11-24 a")
+  child.lua("_G.last_msg = nil")
+  child.type_keys("u")
+  eq(child.lua_get("_G.last_msg"), "calendric: undone")
+  child.type_keys("<C-r>")
+  eq(child.lua_get("_G.last_msg"), "calendric: redone")
+  child.stop()
+end
+
+T["saving to a hidden calendar warns that the event is not shown"] = function()
+  start()
+  child.lua([[require("calendric").session.store:set_hidden("default", true)]])
+  child.cmd("Calendric add 2026-11-24 a")
+  eq(nevents(), 1)
+  eq(child.lua_get("_G.last_msg"), "calendric: saved to hidden calendar 'default' (gC to show it)")
+  child.lua("_G.last_msg = nil")
+  child.lua([[require("calendric").session.store:set_hidden("default", false)]])
+  child.cmd("Calendric add 2026-11-24 b")
+  eq(child.lua_get("_G.last_msg"), vim.NIL)
+  child.stop()
+end
+
 T["<CR> edit: events of read-only calendars are excluded"] = function()
   local dir = H.tmpdir()
   H.write(dir .. "/work/2026.json", vim.json.encode({ version = 1, year = 2026, events = {
@@ -1221,6 +1264,16 @@ T[":Calendric search quickfix: the time is shown in the display time zone like t
   local qf = child.fn.getqflist()
   eq(#qf, 1)
   assert(qf[1].text:find("2026-12-10 08:00", 1, true), qf[1].text)
+  child.stop()
+end
+
+T[":Calendric search with no match shows a message and opens no quickfix window"] = function()
+  start("{}", { { id = "A", title = "Remote sync", start = "2026-11-24" } })
+  local win, nwins = child.api.nvim_get_current_win(), #child.api.nvim_list_wins()
+  child.cmd("Calendric search zzzz")
+  eq(child.lua_get("_G.last_msg"), "calendric: pattern not found: zzzz")
+  eq(#child.api.nvim_list_wins(), nwins)
+  eq(child.api.nvim_get_current_win(), win)
   child.stop()
 end
 

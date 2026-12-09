@@ -20,6 +20,10 @@ local function cursor_opts(s)
   }
 end
 
+-- Months moved by ]m [m ]y [y
+local MONTH_STEPS = { next_month = 1, prev_month = -1, next_year = 12, prev_year = -12 }
+local MIN_JDN, MAX_JDN = date.ymd(0, 1, 1), date.ymd(9999, 12, 31)
+
 local function mover(dir)
   return function()
     local s = session()
@@ -27,6 +31,21 @@ local function mover(dir)
       return
     end
     local render = require("calendric.render")
+    if MONTH_STEPS[dir] then
+      -- Month/year motions move count months/years at once from the original day (repeating one step would clamp 01-31 to 02-28 on the way)
+      local cursor = require("calendric.cursor")
+      local months = MONTH_STEPS[dir] * vim.v.count1
+      local t = math.abs(months) <= 12 * 10000 and date.add_months(cursor.jdn(s.cursor), months) -- larger month counts break add_months
+      if not (t and t >= MIN_JDN and t <= MAX_JDN) then
+        return -- only dates representable as YYYY-MM-DD (years 0000-9999)
+      end
+      local o = cursor_opts(s)
+      cursor.move(s.cursor, dir, o) -- slot/lane/selection handling of a month move
+      s.cursor.date = date.format(t)
+      cursor.snap(s.cursor, o) -- hidden weekend → next Monday, as in a single move
+      s.cursor.unsnap = nil
+      return render.refresh(s)
+    end
     -- h/j/k/l repeat count times (2j = 2 weeks later, 3l = 3 days later). In the week/day views j/k move count slots
     local n = (dir == "left" or dir == "down" or dir == "up" or dir == "right") and vim.v.count1 or 1
     for i = 1, n do
@@ -197,6 +216,15 @@ local function apply_ops(s, ops)
   push_undo(s, done)
   s.cursor.event_idx = nil
   require("calendric.render").draw(s)
+  -- Events saved to a hidden calendar are not drawn (§6.7), so say where they went
+  local hidden = {}
+  for _, op in ipairs(ops) do
+    local cal = op[1] ~= "remove" and op[2].calendar
+    if cal and not hidden[cal] and not s.store:is_visible(cal) then
+      hidden[cal] = true
+      vim.notify(string.format("calendric: saved to hidden calendar '%s' (gC to show it)", s.store:info(cal).title), vim.log.levels.WARN)
+    end
+  end
   return true
 end
 
@@ -1088,6 +1116,7 @@ function M.undo()
   end
   s.redo = s.redo or {}
   table.insert(s.redo, invs)
+  vim.notify("calendric: undone") -- the changed event may be off screen
 end
 
 function M.redo()
@@ -1103,6 +1132,7 @@ function M.redo()
   end
   s.undo = s.undo or {}
   table.insert(s.undo, invs)
+  vim.notify("calendric: redone")
 end
 
 --- Quick add (:Calendric add {spec})
@@ -1350,6 +1380,9 @@ function M.search_quickfix(pattern)
     return err("usage: search {pattern}")
   end
   local matches = search.find(s.store, s.model, pattern)
+  if #matches == 0 then -- like :vimgrep, no empty list and the focus stays on the calendar
+    return vim.notify("calendric: pattern not found: " .. pattern)
+  end
   local items = {}
   for _, ev in ipairs(matches) do
     local j = search.first_day(s.model, ev)
