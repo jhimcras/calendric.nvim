@@ -75,8 +75,11 @@ function Watch:sync()
 end
 
 function Watch:_notify_calendars(added, removed)
-  for _, cal in ipairs(removed) do
-    self.store:forget(cal)
+  -- added too: a directory restored after removal must not serve files cached as missing while it was gone
+  for _, list in ipairs({ added, removed }) do
+    for _, cal in ipairs(list) do
+      self.store:forget(cal)
+    end
   end
   for _, list in ipairs({ added, removed }) do
     for _, cal in ipairs(list) do

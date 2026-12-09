@@ -99,6 +99,29 @@ T["detects calendar directory addition/removal"] = function()
   w:stop()
 end
 
+T["a calendar directory restored after removal is reloaded from disk"] = function()
+  local store, dir, calls, w = setup()
+  local backup = dir .. "/../backup-" .. vim.fn.fnamemodify(dir, ":t")
+  vim.fn.mkdir(backup, "p")
+  uv.fs_copyfile(dir .. "/default/2026.json", backup .. "/2026.json")
+  vim.fn.delete(dir .. "/default", "rf")
+  assert(wait(function() return store.files.default == nil end))
+  settle()
+  -- the view reloads the removed calendar on on_change: the missing file is cached as empty
+  eq(#store:load_year("default", 2026), 0)
+  calls = {}
+  store.on_change = function(cal, year)
+    calls[#calls + 1] = { cal, year }
+  end
+  vim.fn.mkdir(dir .. "/default", "p")
+  uv.fs_copyfile(backup .. "/2026.json", dir .. "/default/2026.json")
+  assert(wait(function() return #calls > 0 end))
+  eq(calls[1], { "default", nil })
+  eq(store:load_year("default", 2026)[1].id, "A")
+  vim.fn.delete(backup, "rf")
+  w:stop()
+end
+
 T["fallback: check_all applies external changes without watching"] = function()
   local store, dir, calls, w = setup()
   H.write(dir .. "/default/2026.json", file({ { id = "A", title = "외부", start = "2026-11-02", updated = "2099-01-01T00:00:00Z" } }))
