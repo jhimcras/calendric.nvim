@@ -33,7 +33,7 @@ end
 --- Save the session's current settings (write failures are ignored)
 function M.save(s)
   local p = path()
-  vim.fn.mkdir(vim.fs.dirname(p), "p")
+  pcall(vim.fn.mkdir, vim.fs.dirname(p), "p")
   local f = io.open(p, "wb")
   if not f then
     return
