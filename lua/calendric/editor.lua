@@ -125,7 +125,7 @@ function M.parse(lines)
     elseif v == "done" or v == "[x]" then
       f.done = true
     elseif v ~= "no" then
-      return nil, "invalid todo: " .. kv.todo
+      return nil, "invalid todo: " .. kv.todo .. " (open | done | empty = not a TODO)"
     end
   end
   if kv.exdate and kv.exdate ~= "" then
@@ -578,7 +578,7 @@ function M.open(s, ev, ctx)
     end
   end
   vim.keymap.set("n", "q", close, { buffer = buf, nowait = true, silent = true })
-  -- <CR>: color picker (with preview) on the color line, mode picker on the skip_weekend line, otherwise continue editing the value
+  -- <CR>: color picker (with preview) on the color line, mode picker on the skip_weekend/todo lines, otherwise continue editing the value
   vim.keymap.set("n", "<CR>", function()
     local lnum = vim.api.nvim_win_get_cursor(0)[1]
     local line = vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
@@ -601,6 +601,16 @@ function M.open(s, ev, ctx)
           vim.api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, { "skip_weekend: " .. (name == "no skip" and "" or name) })
         end
       end, win)
+    elseif line:match("^todo%s*:") then
+      local names = { "open", "done", "" }
+      local cur = trim(line:match("^todo%s*:%s*(.-)%s*$") or ""):lower()
+      local _, pwin = M.pick_item(names, { "open", "done", "(not a TODO)" }, "Todo", function(name)
+        if name and vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(win) then
+          vim.api.nvim_set_current_win(win)
+          vim.api.nvim_buf_set_lines(buf, lnum - 1, lnum, false, { "todo:  " .. name })
+        end
+      end, win)
+      vim.api.nvim_win_set_cursor(pwin, { cur == "done" and 2 or cur == "open" and 1 or 3, 0 })
     else
       vim.cmd("startinsert!")
     end

@@ -417,7 +417,8 @@ lines.
 Save with `:w`, cancel with `q`. The float is centered inside the window
 where the calendar is open. `<CR>` opens a color preview picker on the
 `color:` line, a skip mode picker (weekend / weekend+holiday / no skip) on the
-`skip_weekend:` line, and starts editing the value (insert) on other lines. >
+`skip_weekend:` line, a TODO picker (open / done / not a TODO) on the `todo:`
+line, and starts editing the value (insert) on other lines. >
     title: Project review
     start: 2026-11-02
     end:   2026-11-05

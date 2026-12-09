@@ -269,6 +269,31 @@ T["<CR> on the skip_weekend line: a picker opens and the chosen value goes into 
   child.stop()
 end
 
+T["<CR> on the todo line: a picker opens and the chosen value goes into the line"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    local s = require("calendric").session
+    _G.eb, _G.ew = require("calendric.editor").open(s, nil)
+    vim.api.nvim_win_set_cursor(_G.ew, { 9, 0 })
+    _G.line = vim.api.nvim_buf_get_lines(_G.eb, 8, 9, false)[1]
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+    local pw = vim.api.nvim_get_current_win()
+    _G.picker = pw ~= _G.ew
+    _G.initial = vim.api.nvim_win_get_cursor(pw)[1]
+    vim.api.nvim_win_set_cursor(pw, { 1, 0 })
+    vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
+  ]], H.tmpdir()))
+  eq(child.lua_get("_G.line"), "todo:  ")
+  eq({ child.lua_get("_G.picker"), child.lua_get("_G.initial") }, { true, 3 })
+  eq(child.lua_get("vim.api.nvim_get_current_win() == _G.ew"), true)
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 8, 9, false)[1]"), "todo:  open")
+  child.stop()
+end
+
 T["exdate: round trip for regular events, sorted/deduplicated, invalid values, refused and preserved for recurring events"] = function()
   local ev = H.event({ start = "2026-11-02", ["end"] = "2026-11-08", exdate = { "2026-11-04", "2026-11-06" }, calendar = "default" })
   eq(roundtrip(ev), ev)
