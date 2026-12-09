@@ -59,10 +59,16 @@ local function zones(opts)
   return vim.list_extend({ opts.local_tz }, opts.extra_timezones or {})
 end
 
---- Time zone abbreviation (DST-aware)
-function M.abbr(zone)
-  local ok, _, _, abbr = pcall(tz.to_local, zone, os.time())
+--- Time zone abbreviation (DST-aware) at UTC epoch utc (default: now)
+function M.abbr(zone, utc)
+  local ok, _, _, abbr = pcall(tz.to_local, zone, utc or os.time())
   return ok and abbr or zone
+end
+
+--- UTC epoch of wall-clock stamp ("YYYY-MM-DDTHH:MM") in zone. nil on failure
+function M.stamp_utc(stamp, zone)
+  local ok, utc = pcall(tz.to_utc, zone, (tz.parse_stamp(stamp)))
+  return ok and utc or nil
 end
 
 --- opts: model, store, today (JDN), cursor, width, week_start, hide_weekend, slot_minutes (minutes|"auto"), height (window height when "auto"), day_start, day_end,

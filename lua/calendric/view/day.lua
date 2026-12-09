@@ -26,15 +26,16 @@ function M.detail(s_model, store, ev, opts)
     local function range(a, b, label)
       return (multi and (info.ds:sub(1, 10) .. " ") or "") .. a .. (b ~= a and ("-" .. (multi and (info.de:sub(1, 10) .. " ") or "") .. b) or "") .. " " .. label
     end
-    lines[#lines + 1] = range(t1, t2, week.abbr(zone))
+    local at = week.stamp_utc(info.ds, zone) -- abbreviations follow the event's start time (DST)
+    lines[#lines + 1] = range(t1, t2, week.abbr(zone, at))
     for _, z in ipairs(opts.extra_timezones or {}) do
       local a, b = tz.convert(info.ds, zone, z), tz.convert(info.de, zone, z)
       if a and b then
-        lines[#lines + 1] = range(hhmm_of(a), hhmm_of(b), week.abbr(z))
+        lines[#lines + 1] = range(hhmm_of(a), hhmm_of(b), week.abbr(z, at))
       end
     end
     if ev.tz and ev.tz ~= zone then
-      lines[#lines + 1] = range(hhmm_of(ev.start), hhmm_of(ev["end"] or ev.start), week.abbr(ev.tz) .. " (" .. ev.tz .. ")")
+      lines[#lines + 1] = range(hhmm_of(ev.start), hhmm_of(ev["end"] or ev.start), week.abbr(ev.tz, at) .. " (" .. ev.tz .. ")")
     end
   else
     lines[#lines + 1] = info.s == info.e and date.format(info.s) or (date.format(info.s) .. " ~ " .. date.format(info.e))

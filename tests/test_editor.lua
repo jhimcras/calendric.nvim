@@ -440,6 +440,10 @@ T["time line notes the event tz and the display-zone time when the tz differs"] 
   -- End on another display date shows that date
   local late = H.event({ start = "2026-12-24T09:00", ["end"] = "2026-12-24T11:00", all_day = false, tz = "America/New_York" })
   eq(editor.serialize(late, "Asia/Seoul")[4], "time:  09:00-11:00  # EST (America/New_York) = 2026-12-24 23:00-2026-12-25 01:00 KST")
+  -- The abbreviation follows the event time (DST), not the current time
+  local summer = H.event({ start = "2026-07-15T21:00", ["end"] = "2026-07-15T22:00", all_day = false, tz = "America/New_York" })
+  eq(editor.serialize(summer, "Asia/Seoul")[4], "time:  21:00-22:00  # EDT (America/New_York) = 2026-07-16 10:00-11:00 KST")
+  eq(editor.serialize(H.event({ start = "2026-07-16T10:00", all_day = false, tz = "Asia/Seoul" }), "America/New_York")[4], "time:  10:00  # KST (Asia/Seoul) = 2026-07-15 21:00 EDT")
 end
 
 return T

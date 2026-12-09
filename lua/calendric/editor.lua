@@ -176,7 +176,11 @@ local function tz_note(ev, zone)
   if not (zone and ev.tz and ev.tz ~= zone and ev.start:find("T", 1, true)) then
     return ""
   end
-  local tz, abbr = require("calendric.tz"), require("calendric.view.week").abbr
+  local tz, week = require("calendric.tz"), require("calendric.view.week")
+  local at = week.stamp_utc(ev.start, ev.tz) -- abbreviations follow the event's start time (DST)
+  local function abbr(z)
+    return week.abbr(z, at)
+  end
   local note = "  # " .. abbr(ev.tz) .. " (" .. ev.tz .. ")"
   local a, b = tz.convert(ev.start, ev.tz, zone), tz.convert(ev["end"] or ev.start, ev.tz, zone)
   if a and b then

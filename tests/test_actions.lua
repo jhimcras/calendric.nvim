@@ -1367,7 +1367,7 @@ T[":Calendric timezone: temporarily changes the display time zone, with completi
   eq(info(), { "01:30", "America/New_York" })
   assert(child.lua_get("_G.last_msg"):find("America/New_York", 1, true))
   -- Detail shows the display zone
-  eq(child.lua_get([[require("calendric.view.day").detail(require("calendric").session.model, require("calendric").session.store, require("calendric").session.model.events["ny1"], { local_tz = require("calendric.tz").local_zone() })[2] ]]), "01:30-02:00 " .. child.lua_get([[require("calendric.view.week").abbr("America/New_York")]]))
+  eq(child.lua_get([[require("calendric.view.day").detail(require("calendric").session.model, require("calendric").session.store, require("calendric").session.model.events["ny1"], { local_tz = require("calendric.tz").local_zone() })[2] ]]), "01:30-02:00 EST") -- 01:30 is before that day's DST switch
   -- Unknown zone: error, unchanged
   child.cmd("Calendric timezone Mars/Base")
   assert(child.lua_get("_G.last_msg"):find("unknown time zone", 1, true))

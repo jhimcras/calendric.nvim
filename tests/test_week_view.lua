@@ -297,6 +297,21 @@ T["day view: detail panel / hidden when off or narrow, recurrence rule"] = funct
   assert(l2[#l2 - 1]:find("America/New_York", 1, true) or vim.tbl_contains(vim.tbl_map(function(l) return l:find("America/New_York", 1, true) ~= nil end, l2), true))
 end
 
+T["day view: detail tz abbreviations follow the event time, not now"] = function()
+  local m = model.new({ display_tz = "Asia/Seoul" })
+  m:add(ev("s", "여름", "2026-07-15T21:00", "2026-07-15T22:00", { tz = "America/New_York" }))
+  m:add(ev("w", "겨울", "2026-01-15T21:00", "2026-01-15T22:00", { tz = "America/New_York" }))
+  local o = { local_tz = "Asia/Seoul", extra_timezones = { "America/New_York" } }
+  local function detail(id)
+    return day.detail(m, H.store(), m.events[id], o)
+  end
+  eq(detail("s")[2], "10:00-11:00 KST")
+  eq(detail("s")[3], "21:00-22:00 EDT")
+  eq(detail("s")[4], "21:00-22:00 EDT (America/New_York)")
+  eq(detail("w")[3], "21:00-22:00 EST")
+  eq(detail("w")[4], "21:00-22:00 EST (America/New_York)")
+end
+
 -- ===== Session: view switching / movement =====
 T["day view: long detail panel lines wrap to the indent"] = function()
   eq(day.wrap("abcdefghij", 4), { "abcd", "efgh", "ij" })
