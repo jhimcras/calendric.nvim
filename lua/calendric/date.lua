@@ -99,6 +99,8 @@ local function weekday_by_name(s)
   end
 end
 
+local MIN_JDN, MAX_JDN = M.ymd(0, 1, 1), M.ymd(9999, 12, 31)
+
 --- Parse a goto expression: `2026-11-02`, `11-02`, `+3d`, `-1w`, `next friday`.
 --- Relative expressions are based on base (JDN, default today). Returns nil, error message on failure.
 function M.parse(expr, base)
@@ -119,14 +121,18 @@ function M.parse(expr, base)
   local sign, n, unit = s:match("^([+-])(%d+)([dwmy])$")
   if sign then
     n = tonumber(n) * (sign == "-" and -1 or 1)
+    local r
     if unit == "d" then
-      return base + n
+      r = base + n
     elseif unit == "w" then
-      return base + 7 * n
-    elseif unit == "m" then
-      return M.add_months(base, n)
+      r = base + 7 * n
+    elseif math.abs(unit == "y" and 12 * n or n) <= 12 * 10000 then -- larger month counts break add_months
+      r = unit == "m" and M.add_months(base, n) or M.add_years(base, n)
     end
-    return M.add_years(base, n)
+    -- Only dates representable as YYYY-MM-DD (years 0000-9999)
+    if r and r >= MIN_JDN and r <= MAX_JDN then
+      return r
+    end
   end
   local name = s:match("^next%s+(%a+)$")
   local wd = name and weekday_by_name(name)

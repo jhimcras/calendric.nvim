@@ -96,4 +96,18 @@ T["parse invalid input"] = function()
   end
 end
 
+T["parse rejects relative dates outside 0000-9999"] = function()
+  local base = date.ymd(2026, 11, 24)
+  for _, bad in ipairs({ "+99999999d", "-99999999d", "+9999999w", "+99999999m", "-99999999m", "+99999999y",
+    "-99999999y", "+8000y", "-2027y", "+" .. string.rep("9", 400) .. "d", "+" .. string.rep("9", 400) .. "y" }) do
+    local j, err = date.parse(bad, base)
+    eq(j, nil)
+    eq(err, "invalid date: " .. bad)
+  end
+  -- The boundaries themselves are accepted
+  eq(date.format(date.parse("+" .. (date.ymd(9999, 12, 31) - base) .. "d", base)), "9999-12-31")
+  eq(date.format(date.parse("-2026y", base)), "0000-11-24")
+  eq(date.format(date.parse("+7973y", base)), "9999-11-24")
+end
+
 return T
