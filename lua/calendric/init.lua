@@ -103,6 +103,8 @@ function M.open(opts)
     s.view = st.view
     s.cursor.date, s.cursor.slot = st.date, st.slot
   end
+  -- The restored/initial date may be a weekend while weekends are hidden: move it to a visible day
+  require("calendric.cursor").snap(s.cursor, { hide_weekend = config.options.hide_weekend, view = s.view })
   s.model = require("calendric.model").new({
     display_tz = tz.local_zone(),
     holiday_calendars = config.options.holiday_calendars,
