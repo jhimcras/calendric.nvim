@@ -150,20 +150,26 @@ function Model:add(ev)
     end
   end
   local has_ex = next(ex) ~= nil
-  local info = self.info[ev.id]
+  local info, infos, by_day = self.info[ev.id], self.info, self.by_day
+  local filter = has_ex or ev.skip_weekend
   for d = s, e do
-    if not self:_skips(ev, d) and not (has_ex and ex[date.format(d)]) then
+    if not (filter and (self:_skips(ev, d) or (has_ex and ex[date.format(d)]))) then
       info.fs, info.fe = info.fs or d, d -- first/last day actually shown (for deciding the start/end accent)
-      local list = self.by_day[d]
+      local list = by_day[d]
       if not list then
         list = {}
-        self.by_day[d] = list
+        by_day[d] = list
       end
-      local i = #list + 1
-      while i > 1 and before(ev, list[i - 1], self.info) do
-        i = i - 1
+      local n = #list
+      if n == 0 or not before(ev, list[n], infos) then
+        list[n + 1] = ev
+      else
+        local i = n
+        while i > 1 and before(ev, list[i - 1], infos) do
+          i = i - 1
+        end
+        table.insert(list, i, ev)
       end
-      table.insert(list, i, ev)
     end
   end
   if self.hcals[ev.calendar] and not ev._occ then
@@ -361,8 +367,12 @@ function Model:week(wk, hide_weekend, allday_only)
     return span_before(a.ev, b.ev, self.info)
   end)
   local items, busy = {}, {}
+  local low = {} -- column -> lowest lane that may be free there (every lane below it is busy in that column)
   local function place(it)
     local l = 1
+    for c = it.c1, it.c2 do
+      l = math.max(l, low[c] or 1)
+    end
     while true do
       busy[l] = busy[l] or {}
       local free = true
@@ -375,6 +385,13 @@ function Model:week(wk, hide_weekend, allday_only)
       if free then
         for c = it.c1, it.c2 do
           busy[l][c] = true
+          if (low[c] or 1) == l then
+            local n = l + 1
+            while busy[n] and busy[n][c] do
+              n = n + 1
+            end
+            low[c] = n
+          end
         end
         it.lane = l
         items[#items + 1] = it

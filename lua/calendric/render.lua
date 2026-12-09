@@ -37,7 +37,10 @@ local function ensure_years(s, first, last)
       s.loaded[y] = true
       local events, errs = s.store:events_for_year(y, true)
       for _, ev in ipairs(events) do
-        s.model:add(ev)
+        -- Spans from the previous year's file come again with this year: re-adding them would rescan every day they cover
+        if s.model.events[ev.id] ~= ev then
+          s.model:add(ev)
+        end
       end
       for _, err in ipairs(errs) do
         vim.notify("calendric: " .. err, vim.log.levels.WARN)
