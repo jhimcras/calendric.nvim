@@ -331,9 +331,19 @@ function M.build(opts)
       local lw = nl > 1 and math.floor(widths[ci] / nl) or 0
       if lw >= 1 then
         -- Show overlapping events side by side, one lane each
-        local bylane = {}
+        -- A lane can hold several non-overlapping events within one slot: show the earliest that starts in the slot, count the rest as (+N)
+        local bylane, more = {}, {}
+        local function start_key(t)
+          return t.t1 >= m and t.t1 or math.huge
+        end
         for _, t in ipairs(cell) do
-          bylane[t.lane] = t
+          local b = bylane[t.lane]
+          if b then
+            more[t.lane] = (more[t.lane] or 0) + 1
+          end
+          if not b or start_key(t) < start_key(b) then
+            bylane[t.lane] = t
+          end
         end
         segs, text = {}, ""
         local sub, lpos = {}, {}
@@ -346,7 +356,11 @@ function M.build(opts)
             seg.group = highlight.for_event(t.ev, opts.hit and opts.hit(t.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(t.ev)))
             seg.accent = highlight.for_event(t.ev, highlight.accent_group(opts.store:color(t.ev))) -- left vertical bar
             if t.t1 >= m or i == 0 then
-              seg.text = " " .. timed_text(model.info[t.ev.id], layout.title(t.ev), w - 1)
+              local suffix = more[l] and (" (+" .. more[l] .. ")") or ""
+              if w - 1 - #suffix < 1 then
+                suffix = ""
+              end
+              seg.text = " " .. timed_text(model.info[t.ev.id], layout.title(t.ev), w - 1 - #suffix) .. suffix
             end
             sub[#sub + 1] = { x, x + w, t.ev, l }
           end

@@ -205,6 +205,25 @@ T["week view: clicking a lane without events gives no event"] = function()
   eq(r.hit(p.row, right).ev.title, "Second")
 end
 
+T["week/day views: several events in one overlap lane within a slot show the first with (+N)"] = function()
+  local evs = {
+    ev("a", "Alpha", "2026-11-04T09:00", "2026-11-04T09:15", { tz = "Asia/Seoul" }),
+    ev("b", "Bravo", "2026-11-04T09:20", "2026-11-04T09:40", { tz = "Asia/Seoul" }),
+    ev("c", "Charlie", "2026-11-04T09:30", "2026-11-04T10:30", { tz = "Asia/Seoul" }),
+    ev("d", "Delta", "2026-11-04T09:45", "2026-11-04T09:50", { tz = "Asia/Seoul" }),
+  }
+  for _, view in ipairs({ week, day }) do
+    local r = build(view, { width = 200 }, evs)
+    local p = r.locate(date.ymd(2026, 11, 4), 540)
+    local line = r.lines[p.row + 1]
+    -- Lane 1 holds Alpha, Bravo, Delta: Alpha shown with (+2); lane 2 shows Charlie
+    assert(line:find("Alpha%s*%(%+2%)"), line)
+    assert(line:find("Char", 1, true), line)
+    assert(not line:find("Delta", 1, true), line)
+    eq(r.hit(p.row, vim.fn.strdisplaywidth(line:sub(1, p.col)) + 2).ev.title, "Alpha")
+  end
+end
+
 T["week/day views: timed events show the time with the title; when narrow, start time only or title only; column alignment kept"] = function()
   local function widths_ok(r)
     local w -- nvim_strwidth: strdisplaywidth adds cells for wide characters straddling the window width boundary, which drifts on long lines
