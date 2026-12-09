@@ -122,6 +122,23 @@ T["a calendar directory restored after removal is reloaded from disk"] = functio
   w:stop()
 end
 
+T["a calendar directory removed and recreated within the debounce is watched again"] = function()
+  local store, dir, calls, w = setup()
+  vim.fn.delete(dir .. "/default", "rf")
+  vim.fn.mkdir(dir .. "/default", "p")
+  H.write(dir .. "/default/2026.json", file({ { id = "A", title = "a", start = "2026-11-02" } }))
+  settle(400)
+  eq(store:load_year("default", 2026)[1].title, "a")
+  calls = {}
+  store.on_change = function(cal, year)
+    calls[#calls + 1] = { cal, year }
+  end
+  H.write(dir .. "/default/2026.json", file({ { id = "A", title = "외부", start = "2026-11-02", updated = "2099-01-01T00:00:00Z" } }))
+  assert(wait(function() return #calls > 0 end))
+  eq(store:load_year("default", 2026)[1].title, "외부")
+  w:stop()
+end
+
 T["fallback: check_all applies external changes without watching"] = function()
   local store, dir, calls, w = setup()
   H.write(dir .. "/default/2026.json", file({ { id = "A", title = "외부", start = "2026-11-02", updated = "2099-01-01T00:00:00Z" } }))

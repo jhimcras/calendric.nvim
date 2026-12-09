@@ -13,6 +13,7 @@ function M.start(store, opts)
     store = store,
     debounce = opts.debounce_ms or 100,
     handles = {}, -- "" = root, otherwise a calendar name
+    inodes = {}, -- calendar name -> inode of the watched directory
     pending = {}, -- "cal\0filename" -> { cal, filename }
     timer = uv.new_timer(),
   }, Watch)
@@ -57,9 +58,16 @@ function Watch:sync()
   local present = {}
   for _, cal in ipairs(self.store:calendars()) do
     local cdir = vim.fs.joinpath(dir, cal)
-    if isdir(cdir) then
+    local st = uv.fs_stat(cdir)
+    if st and st.type == "directory" then
+      -- removed and recreated within the debounce: the old handle watches the deleted directory
+      if self.handles[cal] and self.inodes[cal] ~= st.ino then
+        self.handles[cal]:close()
+        self.handles[cal] = nil
+      end
       present[cal] = true
       if not self.handles[cal] and self:_watch(cal, cdir) then
+        self.inodes[cal] = st.ino
         added[#added + 1] = cal
       end
     end
@@ -68,6 +76,7 @@ function Watch:sync()
     if key ~= "" and not present[key] then
       h:close()
       self.handles[key] = nil
+      self.inodes[key] = nil
       removed[#removed + 1] = key
     end
   end
