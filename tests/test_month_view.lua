@@ -506,6 +506,18 @@ T["virtual scroll: <C-e>/<C-f> scrolling and cursor clamping"] = function()
   child.stop()
 end
 
+T["native z<CR>/zt: the cursor date line is placed right below the weekday header"] = function()
+  start_child(H.tmpdir())
+  for _, key in ipairs({ "z<CR>", "zt" }) do
+    child.type_keys(key)
+    eq(viewport_has_cursor(), true)
+    local row = child.lua_get([[require("calendric").session.pos[require("calendric.cursor").jdn(require("calendric").session.cursor)].row]])
+    eq(child.fn.line("w0") + 3, row + 1) -- the first line below the header
+    eq(cursor_date(), "2026-11-24")
+  end
+  child.stop()
+end
+
 T["resize: line widths match after redraw, cursor date kept, column count switches"] = function()
   start_child(H.tmpdir())
   local function check_width()

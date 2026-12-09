@@ -710,6 +710,10 @@ function M.attach(s, group)
       if e and e.leftcol ~= 0 then
         reset_leftcol(s)
       end
+      local row = vim.api.nvim_win_get_cursor(s.win)[1] - 1
+      if s.view == "month" and vim.api.nvim_win_get_buf(s.win) == s.buf and row < topline(s) then
+        set_topline(s, row) -- native z<CR>/zt left the cursor line under the header: move it right below
+      end
       M.update_header(s)
     end,
   })
