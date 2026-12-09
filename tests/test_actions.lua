@@ -795,6 +795,38 @@ T["operator d: ranges per motion in the month view (exclusive / inclusive / line
   child.stop()
 end
 
+T["operator d: counts apply to the month/year motions"] = function()
+  local function ev(id, d)
+    return { id = id, title = "e", start = d }
+  end
+  start("{}", { ev("a", "2026-01-31"), ev("b", "2026-03-28"), ev("c", "2026-03-30"), ev("d", "2026-09-24"), ev("e", "2026-09-25"), ev("f", "2026-11-24"), ev("g", "2026-11-25") }, {
+    ["2027.json"] = vim.json.encode({ version = 1, year = 2027, events = { ev("h", "2027-01-24"), ev("i", "2027-01-25"), ev("j", "2027-11-24"), ev("k", "2027-11-25") } }),
+  })
+  local all = ids()
+  local function removed(day, ...)
+    child.cmd("Calendric goto " .. day)
+    child.type_keys(...)
+    local left, out = {}, {}
+    for _, id in ipairs(ids()) do
+      left[id] = true
+    end
+    for _, id in ipairs(all) do
+      out[#out + 1] = not left[id] and id or nil
+    end
+    if #out > 0 then
+      child.type_keys("u")
+    end
+    eq(ids(), all)
+    return table.concat(out)
+  end
+  eq(removed("2026-11-25", "d", "2", "[", "m"), "ef") -- 09-25 ~ 11-24
+  eq(removed("2026-11-25", "2", "d", "]", "m"), "gh") -- 11-25 ~ 2027-01-24
+  eq(removed("2026-11-25", "d", "2", "]", "y"), "ghijk") -- 11-25 ~ 2028-11-24
+  eq(removed("2026-11-25", "d", "[", "y"), "abcdef") -- 2025-11-25 ~ 11-24
+  eq(removed("2026-01-31", "d", "2", "]", "m"), "abc") -- 01-31 ~ 03-30 (no clamping to 02-28 on the way)
+  child.stop()
+end
+
 T["operator d / D: fully contained / overlapping, does not cross hidden weekends"] = function()
   start("{ hide_weekend = true }", {
     { id = "A", title = "a", start = "2026-11-27", ["end"] = "2026-11-28" }, -- Fri-Sat

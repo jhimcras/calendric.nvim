@@ -261,7 +261,8 @@ timeout, and `<Esc>` or a non-motion key cancels. Counts are written as
   - `j` `k` and repeating the same key: linewise (`dj` is the cursor line and
     the next line)
   - Month view: a cell is one day, a line is one week. `]m` `[m` `]y` `[y`
-    `t` can be used too (range excluding the end moved to).
+    `t` can be used too (range excluding the end moved to; `d2]m` covers 2
+    months).
   - Week/day views: a cell is one time slot, a line is the same slot on all
     visible days. `gg` `G` (linewise) can be used too. Horizontal motions do
     not go beyond the visible dates. Events longer than a slot are not

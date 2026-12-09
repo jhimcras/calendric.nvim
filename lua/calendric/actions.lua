@@ -840,8 +840,19 @@ local function motion_region(s, op, name, n)
   if grid and not (horizontal or name == "week_start" or name == "week_end") then
     return nil
   end
-  for _ = 1, horizontal and n or 1 do
-    cursor.move(to, name, o)
+  if MONTH_STEPS[name] then
+    -- count months/years at once, as in the plain ]m [m ]y [y
+    local months = MONTH_STEPS[name] * n
+    local t = math.abs(months) <= 12 * 10000 and date.add_months(cursor.jdn(cur), months)
+    if not (t and t >= MIN_JDN and t <= MAX_JDN) then
+      return nil
+    end
+    to.date = date.format(t)
+    cursor.snap(to, o)
+  else
+    for _ = 1, horizontal and n or 1 do
+      cursor.move(to, name, o)
+    end
   end
   local cj, tj = cursor.jdn(cur), cursor.jdn(to)
   local a, b = math.min(cj, tj), math.max(cj, tj)
