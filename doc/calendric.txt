@@ -149,8 +149,13 @@ Other ~
                               `:Calendric add 2026-11-02..05 13:00 Title`
                               `:Calendric add 11-02 13:00-14:00 Title`
                             `{date}[..{end}] [HH:MM[-HH:MM]] {title}`. Without
-                            a time it is an all-day event. The end date may
-                            be written as just the day, like `..05`.
+                            a time it is an all-day event. `{date}` takes the
+                            `goto` expressions (`next friday` too). The end
+                            date may be written as just the day, like `..05`,
+                            or as `MM-DD`; an `MM-DD` end whose month is
+                            before the start's is in the next year
+                            (`12-30..01-02`). A malformed time like `9:5` is
+                            an error.
 :Calendric search {pattern} Open the search results as a quickfix list and
                             also start `n`/`N` search.
 :Calendric weekend          Toggle weekend display.

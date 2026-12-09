@@ -222,11 +222,19 @@ function M.apply(base, f, local_tz)
   return ev
 end
 
---- Quick add: `2026-11-02..05 13:00 Title`. The date is a date.parse expression; the range end is `DD`, `MM-DD`, or a full date.
+--- Quick add: `2026-11-02..05 13:00 Title`. The date is a date.parse expression; the range end is `DD`, `MM-DD`
+--- (next year if its month is before the start's), or a full date.
 function M.parse_quick(spec)
   local first, rest = tostring(spec):match("^%s*(%S+)%s*(.-)%s*$")
   if not first then
     return nil, "usage: add {date}[..{end}] [HH:MM[-HH:MM]] {title}"
+  end
+  -- `next friday` spans two words
+  if first:lower() == "next" then
+    local w, r = rest:match("^(%S+)%s*(.*)$")
+    if w then
+      first, rest = first .. " " .. w, r
+    end
   end
   local a, b = first:match("^(.-)%.%.(.+)$")
   local sj, err = date.parse(a or first)
@@ -239,14 +247,17 @@ function M.parse_quick(spec)
       local y, m = date.to_ymd(sj)
       ej = tonumber(b) <= date.days_in_month(y, m) and date.ymd(y, m, tonumber(b)) or nil
     else
-      ej = date.parse(b, sj)
+      local y, m = date.to_ymd(sj)
+      local bm = b:match("^(%d%d?)%-%d%d?$")
+      ej = date.parse(b, bm and tonumber(bm) < m and date.ymd(y + 1, 1, 1) or sj)
     end
     if not ej then
       return nil, "invalid end date: " .. b
     end
   end
   local t1, t2
-  local tok, rest2 = rest:match("^(%d%d?:%d%d%S*)%s*(.*)$")
+  -- A leading word starting with digits and `:` is a time; malformed ones (`9:5`) are errors, not part of the title
+  local tok, rest2 = rest:match("^(%d+:%S*)%s*(.*)$")
   if tok then
     t1, t2 = parse_time(tok)
     if not t1 then

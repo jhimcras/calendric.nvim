@@ -397,4 +397,33 @@ T["todo line: open/done round trip, empty = not a TODO"] = function()
   eq(select(1, editor.parse({ "title: a", "start: 2026-11-02", "todo: maybe" })), nil)
 end
 
+T["quick add: a malformed time is refused, not mixed into an all-day title"] = function()
+  for _, t in ipairs({ "9:5", "9:", "9:5-10:00", "123:00" }) do
+    local f, err = editor.parse_quick("2026-12-11 " .. t .. " short")
+    eq(f, nil)
+    assert(err:find("invalid time", 1, true), err)
+  end
+  eq(editor.parse_quick("2026-12-11 9:05 short").start, "2026-12-11T09:05")
+  eq(editor.parse_quick("2026-12-11 short 9:5").title, "short 9:5")
+end
+
+T["quick add: `next {weekday}` date"] = function()
+  local restore = H.mock_today(2026, 12, 9) -- Wednesday
+  local f = editor.parse_quick("next friday 9:00 Foo")
+  local g = editor.parse_quick("Next Friday..13 Bar")
+  local _, err = editor.parse_quick("next xyz Foo")
+  restore()
+  eq({ f.start, f.title }, { "2026-12-11T09:00", "Foo" })
+  eq({ g.start, g["end"], g.title }, { "2026-12-11", "2026-12-13", "Bar" })
+  eq(err, "invalid date: next xyz")
+end
+
+T["quick add: an MM-DD range end with an earlier month is in the next year"] = function()
+  local f = editor.parse_quick("2026-12-30..01-02 Wrap")
+  eq({ f.start, f["end"] }, { "2026-12-30", "2027-01-02" })
+  eq(editor.parse_quick("2027-12-30..02-29 x")["end"], "2028-02-29")
+  eq(editor.parse_quick("2026-11-30..12-02 x")["end"], "2026-12-02")
+  eq(select(2, editor.parse_quick("2026-11-05..11-02 x")), "end is before start")
+end
+
 return T
