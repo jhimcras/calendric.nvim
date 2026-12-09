@@ -308,7 +308,7 @@ function M.update_header(s)
     if wk then
       local label, dl = month.fit_first_day_label(wk.jdn, opts.week_start, opts.hide_weekend, s.widths[1] - 1)
       local text = " " .. layout.fit(label, s.widths[1] - 1)
-      -- Day numbers use weekday/Sat/Sun/today colors, month/year use CalendricMonth (abbreviated forms without a number are all CalendricMonth)
+      -- Day numbers use weekday/Sat/Sun/today colors, month/year use CalendricMonth
       local j = month.first_day_jdn(wk.jdn, opts.week_start, opts.hide_weekend)
       local g = j == date.today() and "CalendricToday" or highlight.weekday_group(date.weekday(j)) or "CalendricDay"
       dl = dl > 0 and math.min(dl, #text - 1) + 1 or 0

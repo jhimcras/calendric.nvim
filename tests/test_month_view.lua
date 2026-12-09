@@ -338,9 +338,11 @@ T["first visible day label: keeps weeks across month boundaries without month se
   local function fl(w) return { month.fit_first_day_label(wk, 1, false, w) } end
   eq(fl(11), { "26 Oct 2026", 2 })
   eq(fl(10), { "26 Oct '26", 2 })
-  eq(fl(7), { "Oct '26", 0 })
-  eq(fl(6), { "10/26", 0 })
-  eq(fl(3), { "10/26", 0 }) -- extremely narrow: the last form (the caller does layout.fit)
+  eq(fl(7), { "26 Oct", 2 })
+  eq(fl(6), { "26 Oct", 2 })
+  -- Narrow: the day number is kept (no month/year-only form like `10/26` that reads as a date)
+  eq(fl(5), { "26", 2 })
+  eq(fl(1), { "26", 2 }) -- extremely narrow: the last form (the caller does layout.fit)
   eq(#month.header_lines(40, 1, false), 3)
   -- The 1st of each month shows the month too, and the last days of a month are not dimmed
   local txt = table.concat(r.lines, "\n")

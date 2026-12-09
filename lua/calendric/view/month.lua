@@ -41,23 +41,24 @@ function M.first_day_label(wk, ws, hide_weekend)
   return d .. " " .. SHORT[m] .. " " .. y
 end
 
---- Shorten step by step to the longest label that fits in width: `26 Oct 2026` → `26 Oct '26` → `Oct '26` → `10/26`.
---- Returns: label, number of leading day-number characters (0 for forms without one). If even the shortest form does not fit, returns the last form as is.
+--- Shorten step by step to the longest label that fits in width: `26 Oct 2026` → `26 Oct '26` → `26 Oct` → `26`.
+--- Every form keeps the day number so the first cell's date is never misread (e.g. `10/26` as Oct 26).
+--- Returns: label, number of leading day-number characters. If even the shortest form does not fit, returns the last form as is.
 function M.fit_first_day_label(wk, ws, hide_weekend, width)
   local y, m, d = date.to_ymd(wk + weekdays(ws, hide_weekend)[1].off)
   local yy = string.format("%02d", y % 100)
   local forms = {
     { d .. " " .. SHORT[m] .. " " .. y, #tostring(d) },
     { d .. " " .. SHORT[m] .. " '" .. yy, #tostring(d) },
-    { SHORT[m] .. " '" .. yy, 0 },
-    { string.format("%02d/%s", m, yy), 0 },
+    { d .. " " .. SHORT[m], #tostring(d) },
+    { tostring(d), #tostring(d) },
   }
   for _, f in ipairs(forms) do
     if #f[1] <= width then
       return f[1], f[2]
     end
   end
-  return forms[4][1], 0
+  return forms[4][1], forms[4][2]
 end
 
 --- 3 header lines (top border, weekdays, separator) + weekday highlights {col, end_col}.
