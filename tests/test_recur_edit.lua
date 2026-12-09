@@ -271,7 +271,7 @@ T["toggle_done: T checks/unchecks a TODO, only that occurrence of a recurring on
   child.cmd("Calendric goto 2026-11-26")
   child.type_keys("T")
   eq(done_of("B"), vim.NIL)
-  eq(child.lua_get("_G.last_msg"):find("no editable events", 1, true) ~= nil, true)
+  eq(child.lua_get("_G.last_msg"), "calendric: no TODO events on 2026-11-26")
   -- Recurring TODO: only the occurrence under the cursor is checked
   child.cmd("Calendric goto 2026-11-25")
   child.type_keys("T")
@@ -279,6 +279,59 @@ T["toggle_done: T checks/unchecks a TODO, only that occurrence of a recurring on
   local ov = vim.tbl_filter(function(e) return e.parent == "M" end, file(dir, "2026.json").events)
   eq({ #ov, ov[1].recurrence_id, ov[1].done, ov[1].rrule }, { 1, "2026-11-25", true, nil })
   eq(done_of("M@2026-12-02"), false)
+  child.stop()
+end
+
+T["toggle_done: blocked in visual mode with a message (the selection is not partially toggled)"] = function()
+  local dir = start(nil, {
+    { id = "A", title = "할일A", start = "2026-11-24", all_day = true, done = false, updated = "2026-01-01T00:00:00Z" },
+    { id = "C", title = "할일C", start = "2026-11-26", all_day = true, done = true, updated = "2026-01-01T00:00:00Z" },
+  })
+  child.cmd("Calendric goto 2026-11-24")
+  child.type_keys("v", "l", "l", "T")
+  eq(child.lua_get([[require("calendric").session.vis ~= nil]]), true)
+  eq(child.lua_get([[{ require("calendric").session.model.events.A.done, require("calendric").session.model.events.C.done }]]), { false, true })
+  eq(vim.tbl_map(function(e) return e.done end, file(dir, "2026.json").events), { false, true })
+  eq(child.lua_get("_G.last_msg"), "calendric: toggle_done is not available in visual mode")
+  child.stop()
+end
+
+T["edit: all occurrences with a moved start shifts exdate and override recurrence_id (no revived/duplicated occurrence)"] = function()
+  local dir = start(vim.tbl_extend("force", MASTER, { start = "2026-12-14", rrule = "FREQ=WEEKLY;COUNT=6", exdate = { "2026-12-21" } }), {
+    { id = "O", title = "옮김", start = "2026-12-22", all_day = true, parent = "M", recurrence_id = "2026-12-21", updated = "2026-01-01T00:00:00Z" },
+  })
+  child.cmd("Calendric goto 2026-12-14")
+  child.lua([[_G.scope = 3]])
+  child.type_keys("i")
+  edit_save({ start = "2026-12-15", ["end"] = "2026-12-15" })
+  eq(titles_on("2026-12-15"), { "주간회의" })
+  eq(titles_on("2026-12-22"), { "옮김" }) -- the skipped occurrence stays excluded, only the override shows
+  eq(titles_on("2026-12-29"), { "주간회의" })
+  eq(file(dir, "recurring.json").events[1].exdate, { "2026-12-22" })
+  eq(file(dir, "2026.json").events[1].recurrence_id, "2026-12-22")
+  child.type_keys("u")
+  eq(file(dir, "recurring.json").events[1].exdate, { "2026-12-21" })
+  eq(file(dir, "2026.json").events[1].recurrence_id, "2026-12-21")
+  eq(titles_on("2026-12-22"), { "옮김" })
+  child.stop()
+end
+
+T["edit: following occurrences with a moved start shifts the split series' exdate and override recurrence_id"] = function()
+  local dir = start(vim.tbl_extend("force", MASTER, { start = "2026-11-04", exdate = { "2026-12-09" } }), {
+    { id = "O", title = "옮김", start = "2026-12-10", all_day = true, parent = "M", recurrence_id = "2026-12-09", updated = "2026-01-01T00:00:00Z" },
+  })
+  child.lua([[_G.scope = 2]])
+  child.type_keys("i") -- occurrence of 2026-11-25
+  edit_save({ start = "2026-11-26", ["end"] = "2026-11-26" })
+  eq(titles_on("2026-12-10"), { "옮김" })
+  eq(titles_on("2026-12-09"), {})
+  local new
+  for _, e in ipairs(file(dir, "recurring.json").events) do
+    new = e.id ~= "M" and e or new
+  end
+  eq(new.exdate, { "2026-12-10" })
+  local o = file(dir, "2026.json").events[1]
+  eq({ o.parent, o.recurrence_id }, { new.id, "2026-12-10" })
   child.stop()
 end
 

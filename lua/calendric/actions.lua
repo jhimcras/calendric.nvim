@@ -234,6 +234,29 @@ local function overrides(s, m, from)
   return list
 end
 
+-- Shift a date/date-time stamp by n days (keeping any time part)
+local function shift_days(x, n)
+  return date.format(date.parse_iso(x) + n) .. x:sub(11)
+end
+
+-- The start of recurring event m moved by n days in new: shift new's exdate and the recurrence_id of m's overrides (from `from`) along,
+-- so skipped/overridden occurrences stay skipped instead of reviving next to their override (§5.1). Returns the override update ops
+local function shift_exceptions(s, m, new, n, from)
+  if n == 0 then
+    return {}
+  end
+  new.exdate = new.exdate and vim.tbl_map(function(x)
+    return shift_days(x, n)
+  end, new.exdate)
+  local ops = {}
+  for _, e in ipairs(overrides(s, m, from)) do
+    local e2 = vim.deepcopy(e)
+    e2.recurrence_id = shift_days(e.recurrence_id, n)
+    ops[#ops + 1] = { "update", e2 }
+  end
+  return ops
+end
+
 -- "This occurrence only": add to the master's exdate + create the edited copy as a separate event
 local function override_ops(s, occ, ev)
   local m = vim.deepcopy(s.model.masters[occ._occ])
@@ -257,8 +280,12 @@ local function following_ops(s, occ, ev)
   m.exdate, new.exdate = #keep > 0 and keep or nil, #moved > 0 and moved or nil
   m.rrule = require("calendric.recur").truncate(m.rrule, date.parse_iso(d))
   local ops = { { "update", m }, { "add", new } }
+  local shifted = {}
+  for _, op in ipairs(shift_exceptions(s, m, new, date.parse_iso(new.start) - date.parse_iso(d), d)) do
+    shifted[op[2].id] = op[2]
+  end
   for _, e in ipairs(overrides(s, m, d)) do
-    local e2 = vim.deepcopy(e)
+    local e2 = shifted[e.id] or vim.deepcopy(e)
     e2.parent = new.id
     ops[#ops + 1] = { "update", e2 }
   end
@@ -288,7 +315,14 @@ function M.save(s, ev, is_new, ctx)
     ops = (ctx.scope == "this" and override_ops or following_ops)(s, ctx.occ, ev)
   else
     ops = delete_ops(s, ctx and ctx.replace or {})
+    local m = not is_new and ev.rrule and s.model.masters[ev.id] -- "all occurrences": the master itself is edited
+    local shifted = {}
+    if m then
+      ev = vim.deepcopy(ev)
+      shifted = shift_exceptions(s, m, ev, date.parse_iso(ev.start) - date.parse_iso(m.start), "")
+    end
     ops[#ops + 1] = { is_new and "add" or "update", ev }
+    vim.list_extend(ops, shifted)
   end
   local ok, e = apply_ops(s, ops)
   if ok and ctx and ctx.reg then
@@ -333,19 +367,22 @@ local function cell_events(s)
   return events_in(s, require("calendric.cursor").jdn(s.cursor), s.cursor.slot, s.cursor.lane)
 end
 
--- Pick one event in the cursor cell: the selected event (event_idx) > the only one if there is one > vim.ui.select
-local function pick_event(s, cb, filter)
+-- Pick one event in the cursor cell: the selected event (event_idx) > the only one if there is one > vim.ui.select.
+-- none(list): message (without the date) when filter leaves nothing, given the unfiltered candidates
+local function pick_event(s, cb, filter, none)
   local all = cell_events(s)
   local i = s.cursor.event_idx
   local list = all
   if i and all[i] then
     list = { all[i] } -- if an event is selected, target only that one
   end
+  local cands = list
   if filter then
     list = vim.tbl_filter(filter, list)
   end
   if #list == 0 then
-    vim.notify("calendric: no " .. (filter and "editable " or "") .. "events on " .. s.cursor.date)
+    local msg = none and none(cands) or ("no " .. (filter and "editable " or "") .. "events")
+    vim.notify("calendric: " .. msg .. " on " .. s.cursor.date)
     return
   end
   if #list == 1 then
@@ -917,6 +954,10 @@ function M.toggle_done()
   if not s then
     return
   end
+  if s.vis then -- it acts on one event only, so it must not look like it applied to the whole selection
+    vim.notify("calendric: toggle_done is not available in visual mode")
+    return
+  end
   pick_event(s, function(ev)
     local new = strip(vim.deepcopy(ev))
     new.done = not ev.done
@@ -932,6 +973,13 @@ function M.toggle_done()
     end
   end, function(ev) -- TODO events of writable calendars only
     return ev.done ~= nil and editable(s, ev._occ and s.model.masters[ev._occ] or ev)
+  end, function(cands)
+    for _, ev in ipairs(cands) do
+      if ev.done ~= nil then
+        return "no editable TODO events" -- TODOs of read-only calendars only
+      end
+    end
+    return "no TODO events"
   end)
 end
 
