@@ -1224,4 +1224,49 @@ T[":Calendric search quickfix: the time is shown in the display time zone like t
   child.stop()
 end
 
+-- Restart the child and open the calendar on an existing storage dir
+local function reopen(dir, setup_extra)
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 11, 24) end
+    require("calendric").setup(vim.tbl_deep_extend("force", { storage = { dir = %q }, timezone = "Asia/Seoul" }, %s))
+    vim.cmd("Calendric")
+  ]], dir, setup_extra or "{}"))
+end
+
+local function view_flags()
+  return child.lua_get([[{ view = require("calendric").session.view, panel = require("calendric").session.panel_on == true,
+    hide_weekend = require("calendric.config").options.hide_weekend }]])
+end
+
+T["display flags (view, detail panel, weekend) are restored when reopening and after a restart"] = function()
+  local dir = start()
+  eq(view_flags(), { view = "month", panel = false, hide_weekend = false })
+  child.type_keys("gw", "zp", "zw")
+  eq(view_flags(), { view = "week", panel = true, hide_weekend = true })
+  child.type_keys("gq")
+  child.cmd("Calendric")
+  eq(view_flags(), { view = "week", panel = true, hide_weekend = true })
+  reopen(dir)
+  eq(view_flags(), { view = "week", panel = true, hide_weekend = true })
+  child.type_keys("gd", "zp", "zw")
+  reopen(dir)
+  eq(view_flags(), { view = "day", panel = false, hide_weekend = false })
+  child.stop()
+end
+
+T["display flags: no saved state or an unreadable file opens with the configured defaults"] = function()
+  local dir = H.tmpdir()
+  reopen(dir, "{ default_view = 'week', hide_weekend = true }")
+  eq(view_flags(), { view = "week", panel = false, hide_weekend = true })
+  H.write(dir .. "/view.json", "not json")
+  reopen(dir, "{ default_view = 'day' }")
+  eq(view_flags(), { view = "day", panel = false, hide_weekend = false })
+  H.write(dir .. "/view.json", vim.json.encode({ view = "year", panel = "yes", hide_weekend = 1 }))
+  reopen(dir)
+  eq(view_flags(), { view = "month", panel = false, hide_weekend = false })
+  child.stop()
+end
+
 return T

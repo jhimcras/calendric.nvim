@@ -130,6 +130,11 @@ Other ~
   of symbols: the first piece has its leftmost cell accented, the last piece
   its rightmost cell, and continuing sides keep the background color.
 - `tzdata`: see |calendric-timezone|.
+- The last view (`gm`/`gw`/`gd`), detail panel on/off (`zp`) and weekend
+  hiding (`zw`) are saved in `view.json` in the storage root and restored
+  the next time the calendar opens (also after restarting Neovim). Without
+  that file (or if it cannot be read) `default_view`, `hide_weekend` and a
+  closed detail panel are used.
 
 ==============================================================================
 4. Commands                                               *calendric-commands*
@@ -380,8 +385,9 @@ In the day view the cursor sits on individual events:
 
                                                              *calendric-panel*
 The detail panel is turned on and off with `zp` (`toggle_panel`). It is off
-by default, and its on/off state persists across view switches. In all of
-the month/week/day views, a detail panel for the cursor date is attached on
+by default, and its on/off state persists across view switches and is
+restored when the calendar is reopened. In all of the month/week/day views,
+a detail panel for the cursor date is attached on
 the right (width: 40% in the day view, 30% in the month/week views). If that
 width is narrower than `day_detail_min_width`, it is attached at the bottom
 of the window at 35% of the window height (fixed while scrolling; the cursor
@@ -534,6 +540,8 @@ Directory layout ~
 - Events are stored in the year file of their start date (`start`). Spans
   crossing years exist only in the start year file.
 - Recurring masters are stored in `recurring.json`.
+- `view.json` in the root holds the last display settings (view, detail
+  panel, weekend hiding). It is not a calendar.
 
 File format ~
 >json

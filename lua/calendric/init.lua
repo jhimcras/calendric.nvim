@@ -92,6 +92,12 @@ function M.open(opts)
     view = config.options.default_view,
     loaded = {},
   }
+  local saved = require("calendric.viewstate").load()
+  s.view = saved.view or s.view
+  s.panel_on = saved.panel
+  if saved.hide_weekend ~= nil then
+    config.options.hide_weekend = saved.hide_weekend
+  end
   local st = opts.state
   if st then
     s.view = st.view

@@ -1079,6 +1079,7 @@ function M.toggle_panel()
     return
   end
   s.panel_on = not s.panel_on
+  require("calendric.viewstate").save(s)
   require("calendric.render").draw(s)
 end
 
@@ -1089,6 +1090,7 @@ function M.toggle_weekend()
   end
   local o = require("calendric.config").options
   o.hide_weekend = not o.hide_weekend
+  require("calendric.viewstate").save(s)
   require("calendric.cursor").snap(s.cursor, cursor_opts(s))
   require("calendric.render").draw(s)
 end
@@ -1213,6 +1215,7 @@ local function set_view(name)
       s.weeks, s.anchor = nil, nil -- re-anchor the month view virtual scroll on the cursor
     end
     require("calendric.cursor").snap(s.cursor, cursor_opts(s))
+    require("calendric.viewstate").save(s)
   end
   require("calendric.render").draw(s)
 end
