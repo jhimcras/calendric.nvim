@@ -71,7 +71,9 @@ function M.parse(lines)
         return nil, "invalid line: " .. line
       end
       if k ~= "title" then
-        v = trim(v:gsub("%s*#.*$", ""))
+        -- A comment is `#` at the start or after whitespace, followed by whitespace or the end (`#tag`, `c#` stay values)
+        local p = (" " .. v .. " "):find("%s#%s")
+        v = p and trim(v:sub(1, p - 1)) or v
       end
       kv[k] = v
     end
@@ -107,6 +109,11 @@ function M.parse(lines)
       return nil, rerr
     end
     f.rrule = rr
+    -- UNTIL before the start leaves no occurrence. A UTC UNTIL may fall on the previous date for zones ahead of UTC
+    local u = require("calendric.recur").parse(rr).until_
+    if u and u.jdn < date.parse_iso(sd) - (u.utc and 1 or 0) then
+      return nil, "rrule UNTIL is before start"
+    end
   end
   if kv.skip_weekend and kv.skip_weekend ~= "" then
     local v = kv.skip_weekend:lower()
@@ -620,10 +627,14 @@ function M.open(s, ev, ctx)
     callback = function()
       local f, err = M.parse(vim.api.nvim_buf_get_lines(buf, 0, -1, false))
       if not f then
-        vim.notify("calendric: " .. err, vim.log.levels.ERROR)
+        -- Outside the autocmd, so no "Error in BufWriteCmd" header and hit-enter prompt
+        vim.schedule(function()
+          vim.notify("calendric: " .. err, vim.log.levels.ERROR)
+        end)
         return
       end
-      save_edit(s, base, M.apply(base, f, require("calendric.tz").local_zone()), is_new, ctx, buf, close)
+      -- Close after the write command finishes: ZZ/:wq/:x then quit the float itself, not the calendar window
+      save_edit(s, base, M.apply(base, f, require("calendric.tz").local_zone()), is_new, ctx, buf, vim.schedule_wrap(close))
     end,
   })
   return buf, win

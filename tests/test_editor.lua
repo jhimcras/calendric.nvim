@@ -50,6 +50,25 @@ T["comments and # in titles"] = function()
   eq({ f.title, f.start, f.color }, { "fix #12", "2026-11-02", "red" })
 end
 
+T["# in tags is kept; only a whitespace-delimited # starts a comment"] = function()
+  local f = assert(editor.parse({ "title: a", "start: 2026-11-02", "tags: #urgent, c#, work" }))
+  eq(f.tags, { "#urgent", "c#", "work" })
+  local g = assert(editor.parse({ "title: a", "start: 2026-11-02", "tags: a, b # note", "color: red#" }))
+  eq({ g.tags, g.color }, { { "a", "b" }, "red#" })
+  local ev = H.event({ tags = { "#urgent", "c#" }, calendar = "default" })
+  eq(roundtrip(ev), ev)
+end
+
+T["rrule: UNTIL before the start date is refused"] = function()
+  local f, err = editor.parse({ "title: a", "start: 2026-12-09", "rrule: FREQ=WEEKLY;UNTIL=20200101" })
+  eq(f, nil)
+  assert(err:find("UNTIL", 1, true), err)
+  eq(select(1, editor.parse({ "title: a", "start: 2026-12-09", "rrule: FREQ=DAILY;UNTIL=20261201" })), nil)
+  eq(assert(editor.parse({ "title: a", "start: 2026-12-09", "rrule: FREQ=DAILY;UNTIL=20261209" })).rrule, "FREQ=DAILY;UNTIL=20261209")
+  -- A UTC UNTIL may fall on the previous UTC date for a zone ahead of UTC (Seoul 08:00 = 23:00Z the day before)
+  assert(editor.parse({ "title: a", "start: 2026-12-09", "time: 08:00", "rrule: FREQ=DAILY;UNTIL=20261208T235959Z" }))
+end
+
 T["errors: missing required fields, invalid values"] = function()
   local function bad(lines, pat)
     local f, err = editor.parse(lines)
@@ -99,6 +118,45 @@ T["edit float: :w saves, q cancels"] = function()
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "title: 회의2" })
   child.cmd("write")
   eq(child.lua_get([[vim.tbl_values(require("calendric").session.model.events)[1].title]]), "회의2")
+  child.stop()
+end
+
+T["edit float: a validation error is a plain message without hit-enter, the float stays"] = function()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+  ]], H.tmpdir()))
+  child.type_keys("a")
+  pcall(child.type_keys, ":w<CR>") -- the error message itself sets v:errmsg
+  eq(child.api.nvim_get_mode(), { mode = "n", blocking = false })
+  eq(child.bo.filetype, "calendric-edit")
+  local msgs = child.cmd_capture("messages")
+  assert(msgs:find("title is required", 1, true), msgs)
+  eq(msgs:find("BufWriteCmd", 1, true), nil)
+  child.stop()
+end
+
+T["edit float: ZZ / :wq / :x close only the float, the calendar and split windows stay"] = function()
+  local dir = H.tmpdir()
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("vsplit")
+    vim.cmd("Calendric")
+  ]], dir))
+  for i, keys in ipairs({ "ZZ", ":wq<CR>", ":x<CR>" }) do
+    child.type_keys("a")
+    child.api.nvim_buf_set_lines(0, 0, 1, false, { "title: t" .. i })
+    child.type_keys(keys)
+    eq(#child.api.nvim_list_wins(), 2)
+    eq(child.bo.filetype, "calendric")
+    eq(child.lua_get([[vim.tbl_count(require("calendric").session.model.events)]]), i)
+  end
   child.stop()
 end
 
