@@ -572,6 +572,19 @@ function M.center(s)
   M.place_cursor(s)
 end
 
+--- zz: month view puts the cursor week second from the top (one week visible above it); week/day views center the cursor
+function M.scroll_cursor(s)
+  if s.view ~= "month" then
+    return M.center(s)
+  end
+  local i = (date.week_start(cursor.jdn(s.cursor), require("calendric.config").options.week_start) - s.anchor) / 7 + 1
+  local w = s.weeks[i - 1] or s.weeks[i]
+  if w then
+    set_topline(s, w.base)
+    M.place_cursor(s)
+  end
+end
+
 --- Scroll the detail panel by n lines (positive: down). The calendar and cursor stay put
 function M.scroll_panel(s, n)
   local top = math.max(0, math.min(s.panel.top + n, s.panel.max))

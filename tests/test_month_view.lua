@@ -518,6 +518,27 @@ T["native z<CR>/zt: the cursor date line is placed right below the weekday heade
   child.stop()
 end
 
+T["zz: the cursor week becomes the second week from the top"] = function()
+  start_child(H.tmpdir())
+  local function check()
+    local r = child.lua_get([[(function()
+      local s = require("calendric").session
+      local i = (require("calendric.date").week_start(require("calendric.cursor").jdn(s.cursor), require("calendric.config").options.week_start) - s.anchor) / 7 + 1
+      return { prev = s.weeks[i - 1].base, row = s.pos[require("calendric.cursor").jdn(s.cursor)].row }
+    end)()]])
+    eq(child.fn.line("w0") + 3, r.prev + 1) -- the week before the cursor week is right below the header
+    eq(viewport_has_cursor(), true)
+  end
+  child.type_keys("zz")
+  check()
+  eq(cursor_date(), "2026-11-24")
+  child.type_keys("j", "j", "j", "zz")
+  check()
+  child.type_keys("<C-f>", "<C-f>", "zz")
+  check()
+  child.stop()
+end
+
 T["resize: line widths match after redraw, cursor date kept, column count switches"] = function()
   start_child(H.tmpdir())
   local function check_width()

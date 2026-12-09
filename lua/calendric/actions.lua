@@ -106,6 +106,12 @@ M.page_down = scroller(page)
 M.page_up = scroller(function(s, p)
   return -page(s, p)
 end)
+M.scroll_cursor = function()
+  local s = session()
+  if s then
+    require("calendric.render").scroll_cursor(s)
+  end
+end
 
 -- ===== Event CRUD =====
 local UNDO_MAX = 50
