@@ -662,8 +662,8 @@ T["TODO events: checkbox mark, checked ones slightly dimmed"] = function()
     ev("3", "리뷰", "2026-11-13T13:00", nil, { all_day = false, tz = "Asia/Seoul", done = true }),
   }, { width = 120, cell_height = 5 })
   local text = table.concat(r.lines, "\n")
-  eq(text:find("☐할일", 1, true) ~= nil, true)
-  eq(text:find("☒끝남", 1, true) ~= nil, true)
+  eq(text:find("☐ 할일", 1, true) ~= nil, true)
+  eq(text:find("☒ 끝남", 1, true) ~= nil, true)
   local groups = {}
   for _, h in ipairs(r.hls) do
     local seg = r.lines[h.row + 1]:sub(h.col + 1, h.end_col)

@@ -443,7 +443,8 @@ line, and starts editing the value (insert) on other lines. >
 TODO events ~
                                                               *calendric-todo*
 An event with `todo: open` (or `[ ]`) in the edit buffer is a TODO event and
-shows a checkbox `☐` in front of its title. `toggle_done` (`T`) checks it
+shows a checkbox `☐` in front of its title (followed by a space, since many
+fonts draw the box wider than one cell). `toggle_done` (`T`) checks it
 (`☒`, `todo: done`) or unchecks it again. Checked TODO events are drawn
 slightly dimmed: their text and background are blended toward the `Normal`
 background (search matches keep `CalendricSearch`). On an occurrence of a

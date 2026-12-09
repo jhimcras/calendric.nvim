@@ -259,10 +259,10 @@ T["toggle_done: T checks/unchecks a TODO, only that occurrence of a recurring on
   end
   -- Regular TODO event
   child.cmd("Calendric goto 2026-11-24")
-  eq(buf_text():find("☐할일", 1, true) ~= nil, true)
+  eq(buf_text():find("☐ 할일", 1, true) ~= nil, true)
   child.type_keys("T")
   eq(file(dir, "2026.json").events[1].done, true)
-  eq(buf_text():find("☒할일", 1, true) ~= nil, true)
+  eq(buf_text():find("☒ 할일", 1, true) ~= nil, true)
   child.type_keys("T")
   eq(done_of("A"), false)
   child.type_keys("u")

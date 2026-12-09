@@ -50,9 +50,10 @@ function M.span_width(widths, c1, c2)
   return w
 end
 
---- Checkbox mark of a TODO event (ev.done: nil = not a TODO, false = open, true = done)
+--- Checkbox mark of a TODO event (ev.done: nil = not a TODO, false = open, true = done), with a trailing space:
+--- many fonts draw the box glyph two cells wide over its one-cell width, which would cover the next character
 function M.checkbox(ev)
-  return ev.done == nil and "" or ev.done and "☒" or "☐"
+  return ev.done == nil and "" or ev.done and "☒ " or "☐ "
 end
 
 --- Event title shown in calendar cells: checkbox, recurrence mark, title
