@@ -324,9 +324,9 @@ T["<CR> in quickfix: an event of a calendar hidden after building the list does 
   eq(cur(), "2026-11-24")
   eq(child.api.nvim_get_current_win(), qf_win)
   assert(child.lua_get("_G.last_msg"):find("hidden", 1, true))
-  -- Searching again while hidden finds 0; after showing again it moves
+  -- Searching again while hidden finds 0 (only a message); after showing again it moves
   child.cmd("Calendric search 회의")
-  eq(#child.fn.getqflist(), 0)
+  assert(child.lua_get("_G.last_msg"):find("pattern not found", 1, true))
   child.lua([[local s = require("calendric").session; s.store:set_hidden("default", false); s.model.cache = {}]])
   child.cmd("Calendric search 회의")
   child.cmd("2")
