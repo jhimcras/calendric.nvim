@@ -206,8 +206,8 @@ function M.build(opts)
         w = layout.span_width(widths, ci, last)
         local info = model.info[it.ev.id]
         text, lead, trail = month.item_text(it, w, nil, M.period(info.s, info.e, shown, days[1], days[ncol]))
-        group = opts.hit and opts.hit(it.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(it.ev))
-        accent = highlight.accent_group(opts.store:color(it.ev))
+        group = highlight.for_event(it.ev, opts.hit and opts.hit(it.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(it.ev)))
+        accent = highlight.for_event(it.ev, highlight.accent_group(opts.store:color(it.ev)))
       else
         w = widths[ci]
         text = blank(w)
@@ -343,10 +343,10 @@ function M.build(opts)
           local t = bylane[l]
           local seg = { text = blank(w) }
           if t then
-            seg.group = opts.hit and opts.hit(t.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(t.ev))
-            seg.accent = highlight.accent_group(opts.store:color(t.ev)) -- left vertical bar
+            seg.group = highlight.for_event(t.ev, opts.hit and opts.hit(t.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(t.ev)))
+            seg.accent = highlight.for_event(t.ev, highlight.accent_group(opts.store:color(t.ev))) -- left vertical bar
             if t.t1 >= m or i == 0 then
-              seg.text = " " .. timed_text(model.info[t.ev.id], (t.ev.rrule and "↻" or "") .. t.ev.title, w - 1)
+              seg.text = " " .. timed_text(model.info[t.ev.id], layout.title(t.ev), w - 1)
             end
             sub[#sub + 1] = { x, x + w, t.ev, l }
           end
@@ -362,12 +362,12 @@ function M.build(opts)
         if j == cj and opts.cursor.slot == m and opts.cursor.event_idx then
           pick = cell[math.min(opts.cursor.event_idx, #cell)]
         end
-        group = opts.hit and opts.hit(pick.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(pick.ev))
-        accent = highlight.accent_group(opts.store:color(pick.ev)) -- left vertical bar
+        group = highlight.for_event(pick.ev, opts.hit and opts.hit(pick.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(pick.ev)))
+        accent = highlight.for_event(pick.ev, highlight.accent_group(opts.store:color(pick.ev))) -- left vertical bar
         if pick.t1 >= m or i == 0 then -- title only in the start slot (the first slot if it starts outside the range)
           local suffix = #cell > 1 and (" (+" .. (#cell - 1) .. ")") or ""
           local avail = widths[ci] - 1
-          local title = (pick.ev.rrule and "↻" or "") .. pick.ev.title
+          local title = layout.title(pick.ev)
           if avail - #suffix < 1 then
             suffix = ""
           end

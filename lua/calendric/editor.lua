@@ -3,7 +3,7 @@ local date = require("calendric.date")
 
 local M = {}
 
-local KEYS = { title = true, start = true, ["end"] = true, time = true, color = true, tags = true, calendar = true, rrule = true, skip_weekend = true, exdate = true }
+local KEYS = { title = true, start = true, ["end"] = true, time = true, color = true, tags = true, calendar = true, rrule = true, skip_weekend = true, exdate = true, todo = true }
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -57,7 +57,7 @@ local function build(f, sd, ed, t1, t2)
   return f
 end
 
---- Edit buffer lines -> fields { title, start, end, all_day, color, tags, desc, calendar } | nil, err
+--- Edit buffer lines -> fields { title, start, end, all_day, color, tags, desc, calendar, rrule, skip_weekend, exdate, done } | nil, err
 function M.parse(lines)
   local kv, desc = {}, nil
   for i, line in ipairs(lines) do
@@ -118,6 +118,16 @@ function M.parse(lines)
       return nil, "invalid skip_weekend: " .. kv.skip_weekend
     end
   end
+  if kv.todo and kv.todo ~= "" then
+    local v = kv.todo:lower()
+    if v == "open" or v == "[ ]" then
+      f.done = false
+    elseif v == "done" or v == "[x]" then
+      f.done = true
+    elseif v ~= "no" then
+      return nil, "invalid todo: " .. kv.todo
+    end
+  end
   if kv.exdate and kv.exdate ~= "" then
     local seen, list = {}, {}
     for d in kv.exdate:gmatch("[^,%s]+") do
@@ -174,6 +184,7 @@ function M.serialize(ev)
     "calendar: " .. (ev.calendar or ""),
     "rrule: " .. (ev.rrule or ""),
     "skip_weekend: " .. (ev.skip_weekend == "weekend+holiday" and "weekend+holiday" or ev.skip_weekend and "weekend" or ""),
+    "todo:  " .. (ev.done == nil and "" or ev.done and "done" or "open"),
     not ev.rrule and ("exdate: " .. table.concat(vim.tbl_map(function(x) return x:sub(1, 10) end, ev.exdate or {}), ", ")) or nil,
     "---",
   })
@@ -191,6 +202,7 @@ function M.apply(base, f, local_tz)
   ev.color, ev.tags, ev.desc = f.color, f.tags, f.desc
   ev.rrule = f.rrule
   ev.skip_weekend = f.skip_weekend
+  ev.done = f.done
   if not f.rrule then
     ev.exdate = f.exdate
   end

@@ -81,7 +81,7 @@ end
 -- A period (week/day view period display) goes at the right end; if width is short, the title is shortened first.
 local function item_text(it, width, time, period)
   local ev = it.ev
-  local title = (ev.rrule and "↻" or "") .. ev.title
+  local title = layout.title(ev)
   local trail = it.span and width >= 2
   local avail = width - 1 - (trail and 1 or 0)
   local body
@@ -200,15 +200,15 @@ function M.build(opts)
               for k, pev in ipairs(it.parts) do
                 local w = math.floor(W / n) + (k <= W - math.floor(W / n) * n and 1 or 0)
                 local info = opts.model.info[pev.id]
-                local body = (pev.rrule and "↻" or "") .. pev.title
+                local body = layout.title(pev)
                 if w - 1 >= 9 then
                   body = info.time .. " " .. body
                 end
-                local g = opts.hit and opts.hit(pev) and "CalendricSearch" or nil
+                local g = highlight.for_event(pev, opts.hit and opts.hit(pev) and "CalendricSearch" or nil)
                 -- If a piece is narrower than 3, the " • " prefix is also clipped to width w (otherwise the following columns would be pushed)
                 local t = w >= 3 and (" " .. BULLET .. " " .. layout.fit(body, w - 3)) or layout.fit(" " .. BULLET, w)
                 if w >= 2 then
-                  hls[#hls + 1] = highlight.accent(row, col + 1, col + 1 + #BULLET, highlight.bullet_group(opts.store and opts.store:color(pev) or pev.color))
+                  hls[#hls + 1] = highlight.accent(row, col + 1, col + 1 + #BULLET, highlight.for_event(pev, highlight.bullet_group(opts.store and opts.store:color(pev) or pev.color)))
                 end
                 emit(t, g)
                 sp.sub[#sp.sub + 1] = { x, x + w, pev }
@@ -222,12 +222,12 @@ function M.build(opts)
             if time and not it.span then
               -- Timed single-day event: colored bullet with no background
               text = " " .. BULLET .. item_text(it, sw - 2, time)
-              group = opts.hit and opts.hit(ev) and "CalendricSearch" or nil
-              bullet = highlight.bullet_group(color)
+              group = highlight.for_event(ev, opts.hit and opts.hit(ev) and "CalendricSearch" or nil)
+              bullet = highlight.for_event(ev, highlight.bullet_group(color))
             else
               text, lead, trail = item_text(it, sw, time)
-              group = opts.hit and opts.hit(ev) and "CalendricSearch" or highlight.event_group(color)
-              accent = highlight.accent_group(color)
+              group = highlight.for_event(ev, opts.hit and opts.hit(ev) and "CalendricSearch" or highlight.event_group(color))
+              accent = highlight.for_event(ev, highlight.accent_group(color))
             end
           elseif more[ci] and l - 1 == avail then
             text = " " .. layout.fit("+" .. more[ci], widths[ci] - 1)

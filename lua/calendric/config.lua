@@ -46,6 +46,7 @@ M.defaults = {
     new = "a",
     edit = { "i", "<CR>" },
     delete = "x",
+    toggle_done = "T", -- check/uncheck a TODO event
     -- Operators: followed by a motion key (dl, d$), or pressed twice (dd) for the whole line
     operator_delete = "d",
     operator_delete_overlap = "D",

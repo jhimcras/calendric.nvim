@@ -3,7 +3,8 @@ local M = {}
 local TEXT = { light = 0x1E293B, dark = 0x0B0F19 } -- event text color (darker for the dark palette, whose backgrounds are mid-brightness)
 local TEXT_ON_DARK = 0xF8FAFC -- for dark backgrounds where light text has higher contrast
 local ACCENT_DARKEN = 0.35 -- colors without an accent: ratio for blending the background toward black
-local derived = {} -- groups created by accent_group
+local DONE_FADE = 0.45 -- checked TODO events: ratio for blending text/background toward the Normal background
+local derived = {} -- groups created by accent_group/bullet_group/done_group
 local applied = {} -- name -> value last defined by setup (nvim_get_hl result)
 
 local LINKS = {
@@ -184,6 +185,29 @@ function M.bullet_group(color)
     derived[name] = true
   end
   return name
+end
+
+--- Dimmed version of group g for checked (done) TODO events: fg/bg blended toward the Normal background by DONE_FADE.
+--- g nil = plain text (Normal foreground)
+function M.done_group(g)
+  local name = "CalendricDone_" .. (g or "Normal")
+  if not derived[name] then
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    local base = normal.bg or (vim.o.background == "dark" and 0x000000 or 0xffffff)
+    local hl = g and vim.api.nvim_get_hl(0, { name = g, link = false }) or {}
+    local fg = hl.fg or normal.fg
+    vim.api.nvim_set_hl(0, name, { fg = fg and blend(fg, base, DONE_FADE) or nil, bg = hl.bg and blend(hl.bg, base, DONE_FADE) or nil })
+    derived[name] = true
+  end
+  return name
+end
+
+--- Group of event ev: dimmed if it is a checked TODO (the search match highlight is kept as is)
+function M.for_event(ev, g)
+  if ev.done and g ~= "CalendricSearch" then
+    return M.done_group(g)
+  end
+  return g
 end
 
 --- Accent cell highlight entry (drawn above the event background, below selection/cursor)

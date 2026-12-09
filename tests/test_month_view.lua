@@ -654,4 +654,47 @@ T["with set number, line width equals the body width (window width - textoff) so
   eq(check(), w0)
 end
 
+T["TODO events: checkbox mark, checked ones slightly dimmed"] = function()
+  local hl = require("calendric.highlight")
+  local r = build({
+    ev("1", "할일", "2026-11-12", nil, { done = false }),
+    ev("2", "끝남", "2026-11-12", nil, { done = true }),
+    ev("3", "리뷰", "2026-11-13T13:00", nil, { all_day = false, tz = "Asia/Seoul", done = true }),
+  }, { width = 120, cell_height = 5 })
+  local text = table.concat(r.lines, "\n")
+  eq(text:find("☐할일", 1, true) ~= nil, true)
+  eq(text:find("☒끝남", 1, true) ~= nil, true)
+  local groups = {}
+  for _, h in ipairs(r.hls) do
+    local seg = r.lines[h.row + 1]:sub(h.col + 1, h.end_col)
+    for _, t in ipairs({ "할일", "끝남", "리뷰" }) do
+      if seg:find(t, 1, true) then
+        groups[t] = h.group
+      end
+    end
+    if seg == "•" then
+      groups.bullet = h.group
+    end
+  end
+  eq(groups, {
+    ["할일"] = "CalendricEvent",
+    ["끝남"] = hl.done_group("CalendricEvent"),
+    ["리뷰"] = hl.done_group(nil),
+    bullet = hl.done_group(hl.bullet_group(nil)),
+  })
+  -- Dimmed: background blended toward the Normal background, still visible (not the same as the background)
+  local function get(name)
+    return vim.api.nvim_get_hl(0, { name = name, link = false })
+  end
+  local ev_bg, dim = get("CalendricEvent").bg, get(hl.done_group("CalendricEvent"))
+  eq(dim.bg ~= nil and dim.bg ~= ev_bg and dim.fg ~= nil, true)
+  -- Unchecking: back to the normal group
+  local r2 = build({ ev("2", "끝남", "2026-11-12", nil, { done = false }) }, { width = 120, cell_height = 5 })
+  for _, h in ipairs(r2.hls) do
+    if r2.lines[h.row + 1]:sub(h.col + 1, h.end_col):find("끝남", 1, true) then
+      eq(h.group, "CalendricEvent")
+    end
+  end
+end
+
 return T

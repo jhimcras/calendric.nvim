@@ -217,7 +217,7 @@ local function panel_chunks(p, k)
   local block = owner and p.cur[owner.id] and "CalendricPanelBlock" or nil
   if tev then
     local t = text:gsub("%s+$", "")
-    return { { t, block and "CalendricPanelTitleCursor" or "CalendricPanelTitle" }, { text:sub(#t + 1), block } }
+    return { { t, highlight.for_event(tev, block and "CalendricPanelTitleCursor" or "CalendricPanelTitle") }, { text:sub(#t + 1), block } }
   end
   return { { text, block } }
 end

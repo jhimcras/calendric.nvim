@@ -246,4 +246,40 @@ T["recurring.json external change watch → model/screen update"] = function()
   child.stop()
 end
 
+T["toggle_done: T checks/unchecks a TODO, only that occurrence of a recurring one, undo with u"] = function()
+  local dir = start(vim.tbl_extend("force", MASTER, { done = false }), {
+    { id = "A", title = "할일", start = "2026-11-24", all_day = true, done = false, updated = "2026-01-01T00:00:00Z" },
+    { id = "B", title = "일반", start = "2026-11-26", all_day = true, updated = "2026-01-01T00:00:00Z" },
+  })
+  local function buf_text()
+    return table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  end
+  local function done_of(id)
+    return child.lua_get(string.format([[require("calendric").session.model.events[%q].done]], id))
+  end
+  -- Regular TODO event
+  child.cmd("Calendric goto 2026-11-24")
+  eq(buf_text():find("☐할일", 1, true) ~= nil, true)
+  child.type_keys("T")
+  eq(file(dir, "2026.json").events[1].done, true)
+  eq(buf_text():find("☒할일", 1, true) ~= nil, true)
+  child.type_keys("T")
+  eq(done_of("A"), false)
+  child.type_keys("u")
+  eq({ done_of("A"), file(dir, "2026.json").events[1].done }, { true, true })
+  -- Not a TODO: nothing changes
+  child.cmd("Calendric goto 2026-11-26")
+  child.type_keys("T")
+  eq(done_of("B"), vim.NIL)
+  eq(child.lua_get("_G.last_msg"):find("no editable events", 1, true) ~= nil, true)
+  -- Recurring TODO: only the occurrence under the cursor is checked
+  child.cmd("Calendric goto 2026-11-25")
+  child.type_keys("T")
+  eq(file(dir, "recurring.json").events[1].exdate, { "2026-11-25" })
+  local ov = vim.tbl_filter(function(e) return e.parent == "M" end, file(dir, "2026.json").events)
+  eq({ #ov, ov[1].recurrence_id, ov[1].done, ov[1].rrule }, { 1, "2026-11-25", true, nil })
+  eq(done_of("M@2026-12-02"), false)
+  child.stop()
+end
+
 return T

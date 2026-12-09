@@ -905,6 +905,30 @@ function M.edit()
   end)
 end
 
+--- Check/uncheck a TODO event. An occurrence of a recurring event is toggled as that occurrence only (override)
+function M.toggle_done()
+  local s = session()
+  if not s then
+    return
+  end
+  pick_event(s, function(ev)
+    local new = strip(vim.deepcopy(ev))
+    new.done = not ev.done
+    local ok, e
+    if ev._occ then
+      new.rrule = nil
+      ok, e = M.save(s, new, false, { scope = "this", occ = ev })
+    else
+      ok, e = apply_ops(s, { { "update", new } })
+    end
+    if not ok then
+      err(e)
+    end
+  end, function(ev) -- TODO events of writable calendars only
+    return ev.done ~= nil and editable(s, ev._occ and s.model.masters[ev._occ] or ev)
+  end)
+end
+
 -- Delete one event. On success, put reg into the register
 local function run(s, ops, reg)
   local ok, e = apply_ops(s, ops)

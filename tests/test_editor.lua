@@ -300,4 +300,18 @@ T["event picker float: move in the centered float, then pick with <CR>"] = funct
   child.stop()
 end
 
+T["todo line: open/done round trip, empty = not a TODO"] = function()
+  local open = H.event({ done = false, calendar = "default" })
+  eq(roundtrip(open), open)
+  eq(vim.tbl_contains(editor.serialize(open), "todo:  open"), true)
+  local done = H.event({ done = true, calendar = "default" })
+  eq(roundtrip(done), done)
+  eq(vim.tbl_contains(editor.serialize(done), "todo:  done"), true)
+  eq(roundtrip(H.event({ calendar = "default" })).done, nil)
+  eq(assert(editor.parse({ "title: a", "start: 2026-11-02", "todo: [ ]" })).done, false)
+  eq(assert(editor.parse({ "title: a", "start: 2026-11-02", "todo: [x]" })).done, true)
+  eq(editor.apply(done, assert(editor.parse({ "title: a", "start: 2026-11-02", "todo:" })), "Asia/Seoul").done, nil)
+  eq(select(1, editor.parse({ "title: a", "start: 2026-11-02", "todo: maybe" })), nil)
+end
+
 return T

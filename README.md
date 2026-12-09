@@ -70,7 +70,7 @@ Calling `setup()` is optional; defaults are used if it is omitted.
 ```
 
 Inside the calendar: `a` adds an event, `i` / `<CR>` edits it, `x` deletes it,
-`K` shows details, `gm` / `gw` / `gd` switch views, `t` jumps to today and
+`T` checks/unchecks a TODO event (`todo: open` in the editor), `K` shows details, `gm` / `gw` / `gd` switch views, `t` jumps to today and
 `gq` closes.
 
 ## Configuration

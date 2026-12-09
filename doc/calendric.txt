@@ -190,6 +190,7 @@ Action            Default key      Description ~
 `new`             `a`              New event
 `edit`            `i` `<CR>`       Edit event
 `delete`          `x`              Delete event (`confirm_delete`)
+`toggle_done`     `T`              Check/uncheck a TODO event (|calendric-todo|)
 `operator_delete` `operator_delete_overlap`  `d` `D`   Delete events in a range (|calendric-operators|)
 `operator_change` `operator_change_overlap`  `c` `C`   Delete events in a range and add a new event
 `operator_yank` `operator_yank_overlap`      `y` `Y`   Copy events in a range
@@ -426,6 +427,7 @@ where the calendar is open. `<CR>` opens a color preview picker on the
     calendar: work
     rrule: FREQ=WEEKLY;BYDAY=MO,WE
     skip_weekend: weekend  # weekend | weekend+holiday | (empty = no skip)
+    todo:  open            # open | done | (empty = not a TODO)
     exdate: 2026-11-04     # dates not to show for a regular event (comma separated; use rrule for recurring events)
     ---
     Description (free text)
@@ -436,6 +438,16 @@ where the calendar is open. `<CR>` opens a color preview picker on the
   for a choice (overwrite/cancel). Overwriting occurrences of a recurring
   event deleted externally saves them as a new separate event.
 - The default `tz` of a new event is the current OS local time zone.
+
+TODO events ~
+                                                              *calendric-todo*
+An event with `todo: open` (or `[ ]`) in the edit buffer is a TODO event and
+shows a checkbox `☐` in front of its title. `toggle_done` (`T`) checks it
+(`☒`, `todo: done`) or unchecks it again. Checked TODO events are drawn
+slightly dimmed: their text and background are blended toward the `Normal`
+background (search matches keep `CalendricSearch`). On an occurrence of a
+recurring event, `T` checks that occurrence only (it becomes a modified
+occurrence). Undo with `u` like any other change.
 
 ==============================================================================
 7. Search                                                   *calendric-search*
@@ -544,6 +556,7 @@ Event fields ~
     `skip_weekend` true|"weekend+holiday"? Not shown on Sat/Sun if true (= weekend);
                 with "weekend+holiday", also not on days with events in the `holiday_calendars`
     `exdate`    string[]? Original start dates of excluded occurrences
+    `done`      boolean? TODO event: false = open, true = checked (not a TODO if omitted)
     `recurrence_id` string? Override event: original start date of the master occurrence
     `parent`    string?  Override event: `id` of the recurring master
     `deleted`   boolean? Tombstone marker
@@ -630,6 +643,7 @@ Group                     Purpose                    Default link ~
 `CalendricPanelBlock`     Detail panel block box of emphasized events `CalendricCursor`
 `CalendricPanelTitleCursor` Detail panel titles of emphasized events `CalendricPanelTitle` + `CalendricPanelBlock` background + underline
 `CalendricSelected`       visual selection           `DiffChange`
+`CalendricDone_{group}`   Checked TODO events        `{group}` (or `Normal`) text/background blended 45% toward the `Normal` background
 `CalendricHiddenCursor`   Hides the real cursor      `blend=100`
 
 If an event's `color` value is a highlight group name it is used as is; if it

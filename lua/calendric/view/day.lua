@@ -17,7 +17,8 @@ end
 --- Event detail lines: title, time (display time zone + extra time zones, plus the original tz if different), calendar, recurrence, tags, description
 function M.detail(s_model, store, ev, opts)
   local info = s_model.info[ev.id]
-  local lines = { ev.title .. (ev.rrule and " ↻" or "") }
+  local cb = layout.checkbox(ev)
+  local lines = { (cb ~= "" and cb .. " " or "") .. ev.title .. (ev.rrule and " ↻" or "") }
   local zone = opts.local_tz
   if info.time then
     local t1, t2 = hhmm_of(info.ds), hhmm_of(info.de)
@@ -95,7 +96,8 @@ function M.panel_lines(model, list, w)
         lines[#lines + 1] = ""
       end
       local info, first = model.info[ev.id], #lines + 1
-      add((info.time and (info.time .. " ") or "") .. ev.title)
+      local cb = layout.checkbox(ev)
+      add((info.time and (info.time .. " ") or "") .. (cb ~= "" and cb .. " " or "") .. ev.title)
       for k = first, #lines do
         titles[k] = ev
       end

@@ -50,6 +50,16 @@ function M.span_width(widths, c1, c2)
   return w
 end
 
+--- Checkbox mark of a TODO event (ev.done: nil = not a TODO, false = open, true = done)
+function M.checkbox(ev)
+  return ev.done == nil and "" or ev.done and "☒" or "☐"
+end
+
+--- Event title shown in calendar cells: checkbox, recurrence mark, title
+function M.title(ev)
+  return M.checkbox(ev) .. (ev.rrule and "↻" or "") .. ev.title
+end
+
 local dw = vim.fn.strdisplaywidth
 
 --- Expand tabs to tabstop spaces relative to the string start (a tab's width depends on its screen column, which would misalign line widths)

@@ -10,7 +10,7 @@ Store.__index = Store
 
 local M = {}
 
-local FIELD_ORDER = { "id", "title", "start", "end", "tz", "all_day", "color", "tags", "desc", "source", "rrule", "exdate", "skip_weekend", "recurrence_id", "parent", "updated", "deleted" }
+local FIELD_ORDER = { "id", "title", "start", "end", "tz", "all_day", "color", "tags", "desc", "source", "rrule", "exdate", "skip_weekend", "done", "recurrence_id", "parent", "updated", "deleted" }
 
 local function encode_event(ev)
   local keys, seen = {}, {}
