@@ -273,7 +273,12 @@ end
 --- ctx = { replace = list of events, reg }: events deleted along with the save (one undo step), and the register to set once saved
 function M.save(s, ev, is_new, ctx)
   local ops
-  if ctx and ctx.scope then
+  if ctx and ctx.scope and not s.model.masters[ctx.occ._occ] then
+    -- The recurring master was deleted externally (Overwrite): save the edited occurrence(s) as a new standalone event
+    ev = strip(vim.deepcopy(ev))
+    ev.id, ev.parent, ev.recurrence_id, ev.updated = nil, nil, nil, nil
+    ops = { { "add", ev } }
+  elseif ctx and ctx.scope then
     ops = (ctx.scope == "this" and override_ops or following_ops)(s, ctx.occ, ev)
   else
     ops = delete_ops(s, ctx and ctx.replace or {})
@@ -811,7 +816,7 @@ operator("operator_yank_overlap", yank_region, false)
 
 --- Paste the register's events at the cursor position. Keeps the offsets from the origin; linewise (yy/dd/V) keeps the weekday and places them in the cursor's week.
 --- Times move only when both the copy source and paste target are time slots. Recurring occurrences become regular events.
---- In visual mode, like vim, fully contained events are deleted and the paste goes to the selection start; the deleted events go into the register.
+--- In visual mode, like vim, fully contained events are deleted and the paste goes to the selection start (linewise events keep the weekday only in a V selection); the deleted events go into the register.
 function M.paste()
   local s = session()
   if not s then
@@ -832,8 +837,15 @@ function M.paste()
   end
   local ws = require("calendric.config").options.week_start
   local n = at.jdn - origin.jdn
-  if origin.week then
+  if origin.week and (at.week or not s.vis) then
     n = date.week_start(at.jdn, ws) - date.week_start(origin.jdn, ws)
+  elseif origin.week then -- linewise events into a v/<C-v> selection: the first event goes to the selection start
+    local first
+    for _, ev in ipairs(register.events) do
+      local j = s.model:span(ev)
+      first = math.min(first or j, j)
+    end
+    n = at.jdn - first
   end
   local dm = origin.slot and at.slot and at.slot - origin.slot or 0
   for _, ev in ipairs(register.events) do
@@ -1252,8 +1264,9 @@ function M.search_quickfix(pattern)
   local items = {}
   for _, ev in ipairs(matches) do
     local j = search.first_day(s.model, ev)
+    local _, _, time = s.model:span(ev) -- start time in the display time zone, like the date
     items[#items + 1] = {
-      text = string.format("%s %s%s%s", date.format(j), ev.start:match("T(%d%d:%d%d)") or "", ev.rrule and "↻" or "", ev.title),
+      text = string.format("%s %s%s%s", date.format(j), time or "", ev.rrule and "↻" or "", ev.title),
       user_data = { id = ev.id, date = date.format(j), calendar = ev.calendar },
     }
   end

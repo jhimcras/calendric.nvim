@@ -992,6 +992,22 @@ T["paste: visual p replaces contained events and puts the deleted ones in the re
   child.stop()
 end
 
+T["paste: a linewise register pasted with visual p goes to the selection start"] = function()
+  start("{}", { { id = "A", title = "a", start = "2026-12-08" }, { id = "B", title = "b", start = "2026-12-18" } })
+  goto_day("12-08") -- Tue
+  child.type_keys("y", "y")
+  goto_day("12-18") -- Fri
+  child.type_keys("v", "p")
+  eq(events(), { "a 12-08", "a 12-18" })
+  child.type_keys("u")
+  goto_day("12-08")
+  child.type_keys("y", "y")
+  goto_day("12-18")
+  child.type_keys("V", "p") -- linewise selection: keeps the weekday in the selected week
+  eq(events(), { "a 12-08", "a 12-15" })
+  child.stop()
+end
+
 T["paste: c puts the deleted events in the register only when saved"] = function()
   start("{}", { { id = "A", title = "a", start = "2026-11-24" } })
   child.type_keys("c", "l", "q", "p")
@@ -1196,6 +1212,15 @@ T["calendar visibility toggle (gC)"] = function()
   assert(not text():find("등산", 1, true))
   child.type_keys("gC")
   assert(text():find("등산", 1, true))
+  child.stop()
+end
+
+T[":Calendric search quickfix: the time is shown in the display time zone like the date"] = function()
+  start("{}", { { id = "A", title = "Remote sync", start = "2026-12-09T23:00", ["end"] = "2026-12-09T23:30", tz = "UTC" } })
+  child.cmd("Calendric search Remote")
+  local qf = child.fn.getqflist()
+  eq(#qf, 1)
+  assert(qf[1].text:find("2026-12-10 08:00", 1, true), qf[1].text)
   child.stop()
 end
 

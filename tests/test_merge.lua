@@ -177,4 +177,56 @@ T["saving the edit buffer: on external change, warn and then overwrite/cancel"] 
   child.stop()
 end
 
+T["saving the edit buffer: Overwrite after an external delete saves regular events and occurrences of deleted recurring events"] = function()
+  for _, scope in ipairs({ "none", "this", "following" }) do
+    local dir = H.tmpdir()
+    H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = {
+      { id = "E1", title = "orig", start = "2026-12-09", updated = "2026-01-01T00:00:00Z" },
+    } }))
+    H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = {
+      { id = "R", title = "Planning", start = "2026-12-02", rrule = "FREQ=WEEKLY;COUNT=3", updated = "2026-01-01T00:00:00Z" },
+    } }))
+    child.restart({ "-u", "tests/minimal_init.lua" })
+    child.lua(string.format([[
+      local date = require("calendric.date")
+      date.today = function() return date.ymd(2026, 12, 9) end
+      require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+      vim.cmd("only")
+      vim.cmd("Calendric")
+      vim.notify = function() end
+      local s, scope = require("calendric").session, %q
+      local editor = require("calendric.editor")
+      if scope == "none" then
+        _G.eb = editor.open(s, s.model.events.E1)
+      else -- same as actions.edit() after picking the scope
+        local occ = s.model.events["R@2026-12-09"]
+        local base = vim.deepcopy(occ)
+        base._occ, base._orig = nil, nil
+        base.rrule = scope == "following" and require("calendric.recur").remaining(s.model.masters.R, date.parse_iso("2026-12-09")) or nil
+        _G.eb = editor.open(s, base, { scope = scope, occ = occ })
+      end
+      vim.ui.select = function(_, o, cb) _G.prompt = o.prompt; cb("Overwrite") end
+    ]], dir, scope))
+    child.lua([[ vim.api.nvim_buf_set_lines(_G.eb, 0, 1, false, { "title: mine" }) ]])
+    -- External tool deletes the event / recurring master (tombstone with a newer updated)
+    if scope == "none" then
+      H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = {
+        { id = "E1", title = "orig", start = "2026-12-09", deleted = true, updated = "2026-02-01T00:00:00Z" },
+      } }))
+    else
+      H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = {
+        { id = "R", title = "Planning", start = "2026-12-02", rrule = "FREQ=WEEKLY;COUNT=3", deleted = true, updated = "2026-02-01T00:00:00Z" },
+      } }))
+    end
+    child.lua([[ require("calendric").session.watch:check_all(); vim.wait(100, function() return false end) ]])
+    child.lua([[ vim.api.nvim_buf_call(_G.eb, function() vim.cmd("write") end) ]])
+    eq(child.lua_get("_G.prompt"), "Event was deleted externally.")
+    eq(child.lua_get("not vim.api.nvim_buf_is_valid(_G.eb) or not vim.bo[_G.eb].modified"), true) -- saved
+    local on = child.lua_get([[vim.tbl_map(function(e) return e.title end,
+      require("calendric").session.model:events_on(require("calendric.date").parse_iso("2026-12-09")))]])
+    assert(vim.tbl_contains(on, "mine"), scope .. ": " .. vim.inspect(on))
+    child.stop()
+  end
+end
+
 return T

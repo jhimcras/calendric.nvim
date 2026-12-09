@@ -279,8 +279,10 @@ any number of times with `p`.
   - Events deleted with `c` etc. go into the register when the new event is
     saved.
   - `p` in visual mode deletes fully contained events and pastes at the
-    selection start. The deleted events go into the register (if there are
-    none, the register is unchanged).
+    selection start (events taken linewise start from their first event,
+    except in a `V` selection, where they keep their weekday). The deleted
+    events go into the register (if there are none, the register is
+    unchanged).
 
                                                             *calendric-visual*
 visual mode ~
@@ -429,7 +431,8 @@ where the calendar is open. `<CR>` opens a color preview picker on the
 - `rrule` aliases: `daily` `weekly` `monthly` `yearly` `weekdays`.
 - Changing `calendar` moves the event to another calendar.
 - If the event being edited was changed externally, saving warns and asks
-  for a choice (overwrite/cancel).
+  for a choice (overwrite/cancel). Overwriting occurrences of a recurring
+  event deleted externally saves them as a new separate event.
 - The default `tz` of a new event is the current OS local time zone.
 
 ==============================================================================
