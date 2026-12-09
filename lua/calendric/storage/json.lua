@@ -1,6 +1,7 @@
 -- JSON storage: {root}/{calendar}/{year}.json
 local uv = vim.uv or vim.loop
 local tz = require("calendric.tz")
+local date = require("calendric.date")
 local lock = require("calendric.storage.lock")
 
 local TOMBSTONE_DAYS = 30
@@ -45,11 +46,14 @@ local function sorted(events)
   return list
 end
 
--- key: year (number) | "recurring" (no year field)
-local function serialize(key, events)
+-- key: year (number) | "recurring" (no year field). bad: invalid entries kept as read (written after the events)
+local function serialize(key, events, bad)
   local parts = {}
   for i, ev in ipairs(sorted(events)) do
     parts[i] = encode_event(ev)
+  end
+  for _, x in ipairs(bad or {}) do
+    parts[#parts + 1] = type(x) == "table" and encode_event(x) or ("    " .. vim.json.encode(x))
   end
   local body = #parts > 0 and ("[\n" .. table.concat(parts, ",\n") .. "\n  ]") or "[]"
   local year = type(key) == "number" and string.format('  "year": %d,\n', key) or ""
@@ -70,13 +74,56 @@ local function read_file(path, locked)
   return s
 end
 
--- File contents -> all entries (including tombstones) | nil, err
+local function valid_date(x)
+  return type(x) == "string" and date.parse_iso(x) ~= nil
+end
+
+-- Why entry ev can't be loaded, nil if it is usable
+local function invalid_reason(ev)
+  if type(ev) ~= "table" then
+    return "not an object"
+  elseif type(ev.id) ~= "string" then
+    return "missing id"
+  elseif ev.deleted then
+    return nil -- tombstone: only the id matters
+  elseif type(ev.title) ~= "string" then
+    return "missing title"
+  elseif not valid_date(ev.start) then
+    return "invalid start " .. vim.json.encode(ev.start)
+  elseif ev["end"] ~= nil and not valid_date(ev["end"]) then
+    return "invalid end " .. vim.json.encode(ev["end"])
+  end
+end
+
+-- File contents -> all usable entries (including tombstones), invalid entries | nil, err
+-- An empty (0-byte or blank) file is an empty year. Invalid entries are skipped with a warning.
 local function decode(raw, path)
+  if not raw:find("%S") then
+    return {}, {}
+  end
   local ok, data = pcall(vim.json.decode, raw, { luanil = { object = true, array = true } })
   if not ok or type(data) ~= "table" or type(data.events) ~= "table" then
     return nil, path .. ": invalid JSON" .. (ok and "" or (": " .. tostring(data)))
+      .. "\n  events in this file are not shown and saving to it is refused until it is fixed (an empty file is read as an empty year)"
   end
-  return data.events
+  local list, bad, msgs = {}, {}, {}
+  for i = 1, table.maxn(data.events) do -- null entries leave holes
+    local ev = data.events[i]
+    local reason = invalid_reason(ev)
+    if reason then
+      if ev ~= nil then
+        bad[#bad + 1] = ev -- kept in the file on save
+      end
+      local name = type(ev) == "table" and string.format(" %q (%s)", tostring(ev.title), tostring(ev.id)) or ""
+      msgs[#msgs + 1] = string.format("  event #%d%s: %s", i, name, ev == nil and "null" or reason)
+    else
+      list[#list + 1] = ev
+    end
+  end
+  if #msgs > 0 then
+    vim.notify(string.format("calendric: %s: skipped %d invalid event(s)\n%s", path, #msgs, table.concat(msgs, "\n")), vim.log.levels.WARN)
+  end
+  return list, bad
 end
 
 local function write_atomic(path, content)
@@ -125,6 +172,7 @@ function M.new(opts)
     files = {}, -- files[cal][year] = list of live events
     tombs = {}, -- tombs[cal][year] = tombstone(deleted=true) list
     raw = {}, -- raw[cal][year] = file contents last read or written (nil for a missing file)
+    bad = {}, -- bad[cal][year] = invalid entries of the file (not loaded, written back as is)
     clock = os.time,
     on_change = nil, -- function(cal, year|nil): called after disk changes are applied to memory
     on_lock_wait = nil, -- function(): called once when a write starts waiting for an external lock to be released
@@ -180,9 +228,13 @@ function Store:is_visible(cal)
   return not self:info(cal).hidden
 end
 
---- Event color: event color > calendar color > nil (CalendricEvent)
+--- Event color: event color > calendar color > nil (CalendricEvent). An event color that resolves to no
+--- highlight group or palette name (e.g. a typo) falls back to the calendar color
 function Store:color(ev)
-  return ev.color or self:info(ev.calendar or "").color
+  if ev.color and require("calendric.highlight").event_group(ev.color) ~= "CalendricEvent" then
+    return ev.color
+  end
+  return self:info(ev.calendar or "").color
 end
 
 --- Years that exist in the directory
@@ -207,8 +259,8 @@ local tz_warned = {} -- "id tz" already reported because an offset notation coul
 
 --- Apply file contents to memory. merge=true: per id, the one with the newer updated wins (disk on a tie);
 --- false: replace with the disk. Tombstones are kept separately from the live list.
-function Store:_set_file(cal, year, raw, all, merge)
-  for _, t in ipairs({ self.files, self.tombs, self.raw }) do
+function Store:_set_file(cal, year, raw, all, merge, bad)
+  for _, t in ipairs({ self.files, self.tombs, self.raw, self.bad }) do
     t[cal] = t[cal] or {}
   end
   local by_id, order = {}, {}
@@ -264,7 +316,7 @@ function Store:_set_file(cal, year, raw, all, merge)
       self.loc[id] = where
     end
   end
-  self.files[cal][year], self.tombs[cal][year], self.raw[cal][year] = live, tombs, raw
+  self.files[cal][year], self.tombs[cal][year], self.raw[cal][year], self.bad[cal][year] = live, tombs, raw, bad
 end
 
 --- Load a year file (cached). Returns: events list | nil, error message
@@ -280,15 +332,14 @@ function Store:load_year(cal, year, nowait, keep)
   if raw and keep and not keep(raw) then
     return {}
   end
-  local all = {}
+  local all, bad = {}, nil
   if raw then
-    local err
-    all, err = decode(raw, path)
+    all, bad = decode(raw, path)
     if not all then
-      return nil, err
+      return nil, bad
     end
   end
-  self:_set_file(cal, year, raw, all, false)
+  self:_set_file(cal, year, raw, all, false, bad)
   return self.files[cal][year]
 end
 
@@ -385,7 +436,7 @@ function Store:_save(cal, year)
   end
   self.tombs[cal][year] = tombs
   local all = vim.list_extend(vim.list_slice(self.files[cal][year]), tombs)
-  local content = serialize(year, all)
+  local content = serialize(year, all, self.bad[cal][year])
   local ok, err = write_atomic(self:path(cal, year), content)
   if not ok then
     return nil, err
@@ -416,14 +467,14 @@ function Store:_sync(cal, year)
   if raw == self.raw[cal][year] then
     return true
   end
-  local all, err = {}, nil
+  local all, bad = {}, nil
   if raw then
-    all, err = decode(raw, path)
+    all, bad = decode(raw, path)
     if not all then
-      return nil, err
+      return nil, bad
     end
   end
-  self:_set_file(cal, year, raw, all, true)
+  self:_set_file(cal, year, raw, all, true, bad)
   self:_mark(cal, year)
   return true
 end
@@ -466,14 +517,14 @@ function Store:refresh(cal, year)
   if raw == self.raw[cal][year] then
     return false -- our own write, or no change
   end
-  local all, err = {}, nil
+  local all, bad = {}, nil
   if raw then
-    all, err = decode(raw, path)
+    all, bad = decode(raw, path)
     if not all then
-      return nil, err
+      return nil, bad
     end
   end
-  self:_set_file(cal, year, raw, all, false)
+  self:_set_file(cal, year, raw, all, false, bad)
   self:_mark(cal, year)
   self:_flush()
   return true
@@ -486,7 +537,7 @@ end
 
 --- Drop the cache when a calendar directory disappears
 function Store:forget(cal)
-  self.files[cal], self.tombs[cal], self.raw[cal] = nil, nil, nil
+  self.files[cal], self.tombs[cal], self.raw[cal], self.bad[cal] = nil, nil, nil, nil
   for id, loc in pairs(self.loc) do
     if loc.cal == cal then
       self.loc[id] = nil
@@ -627,7 +678,7 @@ function Store:replace_calendar(cal, by_year)
         list[i] = ev
         self.loc[ev.id] = { cal = cal, year = y }
       end
-      self.files[cal][y], self.tombs[cal][y] = list, {}
+      self.files[cal][y], self.tombs[cal][y], self.bad[cal][y] = list, {}, nil
       local ok, err = self:_save(cal, y)
       if not ok then
         return nil, err
