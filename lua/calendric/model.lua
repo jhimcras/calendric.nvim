@@ -85,7 +85,12 @@ function Model:span(ev)
   if sj and ej < sj then
     ej = sj
   end
-  return sj, ej, s:match("T(%d%d:%d%d)"), e:match("T(%d%d:%d%d)"), s, e
+  local time, time2 = s:match("T(%d%d:%d%d)"), e:match("T(%d%d:%d%d)")
+  -- The end is exclusive: a timed event ending at 00:00 ends at 24:00 of the previous day
+  if time and time2 == "00:00" and ej > sj then
+    ej, time2 = ej - 1, "24:00"
+  end
+  return sj, ej, time, time2, s, e
 end
 
 --- First day the event is shown (honoring exception dates and weekend skipping). The start date if it is never shown

@@ -62,6 +62,22 @@ T["re-adding the same id replaces it"] = function()
   eq(m:events_on(J("2026-11-10")), { moved })
 end
 
+T["a timed event ending at 00:00 the next day is single-day (end exclusive)"] = function()
+  local m = model.new()
+  local ev = H.event({ start = "2026-12-12T22:00", ["end"] = "2026-12-13T00:00" })
+  eq({ m:add(ev) }, { J("2026-12-12"), J("2026-12-12") })
+  eq(m.info[ev.id].time2, "24:00")
+  eq(m:events_on(J("2026-12-13")), {})
+  -- Timed slot item, not a span; excluded from the all-day area
+  local wk = J("2026-12-06")
+  eq(#m:week(wk, false, true).items, 0)
+  local it = m:week(wk).items[1]
+  eq({ it.c1, it.c2, it.span }, { 7, 7, nil })
+  -- Still a span when it ends after 00:00 the next day
+  local over = H.event({ start = "2026-12-12T22:00", ["end"] = "2026-12-13T00:30" })
+  eq({ m:add(over) }, { J("2026-12-12"), J("2026-12-13") })
+end
+
 T["an invalid date returns an error"] = function()
   local m = model.new()
   local s, err = m:add(H.event({ start = "2026-13-01" }))
