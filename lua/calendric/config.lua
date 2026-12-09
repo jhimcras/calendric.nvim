@@ -151,6 +151,31 @@ function M.setup(opts)
     vim.notify('calendric: slot_minutes must be "auto" or 10..60 in steps of 5; using "auto"', vim.log.levels.WARN)
     M.options.slot_minutes = M.defaults.slot_minutes
   end
+  local ch = M.options.cell_height
+  if ch ~= "auto" and (type(ch) ~= "number" or ch % 1 ~= 0 or ch < 1) then
+    vim.notify('calendric: cell_height must be "auto" or a positive integer; using "auto"', vim.log.levels.WARN)
+    M.options.cell_height = M.defaults.cell_height
+  end
+  local ds, de = M.options.day_start, M.options.day_end
+  if type(ds) ~= "number" or type(de) ~= "number" or ds % 1 ~= 0 or de % 1 ~= 0 or ds < 0 or de > 24 or ds >= de then
+    vim.notify(
+      ("calendric: day_start/day_end must be integers with 0 <= day_start < day_end <= 24; using %d/%d"):format(
+        M.defaults.day_start,
+        M.defaults.day_end
+      ),
+      vim.log.levels.WARN
+    )
+    M.options.day_start, M.options.day_end = M.defaults.day_start, M.defaults.day_end
+  end
+  local borders = { none = true, single = true, double = true, rounded = true, solid = true, shadow = true, bold = true }
+  local b = M.options.border
+  if type(b) ~= "table" and not borders[b] then
+    vim.notify(
+      'calendric: border must be "none", "single", "double", "rounded", "solid", "shadow", "bold" or a list of border characters; using "single"',
+      vim.log.levels.WARN
+    )
+    M.options.border = M.defaults.border
+  end
   require("calendric.tz").source = M.options.tzdata
   return M.options
 end

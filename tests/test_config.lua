@@ -23,4 +23,68 @@ T["slot_minutes: out-of-range or off-step values fall back to the default"] = fu
   vim.notify = notify
 end
 
+T["cell_height: auto and positive integers are kept"] = function()
+  eq(config.setup({}).cell_height, "auto")
+  for _, v in ipairs({ 1, 3, 8 }) do
+    eq(config.setup({ cell_height = v }).cell_height, v)
+  end
+end
+
+T["cell_height: invalid values fall back to the default with a warning"] = function()
+  local notify = vim.notify
+  local warned = 0
+  vim.notify = function() warned = warned + 1 end
+  for _, v in ipairs({ 0, -3, 2.5, "abc", "4" }) do
+    eq(config.setup({ cell_height = v }).cell_height, "auto")
+  end
+  vim.notify = notify
+  eq(warned, 5)
+end
+
+T["day_start/day_end: valid ranges are kept"] = function()
+  local o = config.setup({ day_start = 0, day_end = 24 })
+  eq({ o.day_start, o.day_end }, { 0, 24 })
+  o = config.setup({ day_start = 9, day_end = 18 })
+  eq({ o.day_start, o.day_end }, { 9, 18 })
+end
+
+T["day_start/day_end: invalid ranges fall back to the defaults with a warning"] = function()
+  local notify = vim.notify
+  local warned = 0
+  vim.notify = function() warned = warned + 1 end
+  local cases = {
+    { day_start = 20, day_end = 7 },
+    { day_start = 10, day_end = 10 },
+    { day_start = -1, day_end = 20 },
+    { day_start = 7, day_end = 25 },
+    { day_start = 7.5, day_end = 20 },
+    { day_start = "7", day_end = 20 },
+  }
+  for _, c in ipairs(cases) do
+    local o = config.setup(c)
+    eq({ o.day_start, o.day_end }, { config.defaults.day_start, config.defaults.day_end })
+  end
+  vim.notify = notify
+  eq(warned, #cases)
+end
+
+T["border: valid names and tables are kept"] = function()
+  for _, v in ipairs({ "none", "single", "double", "rounded", "solid", "shadow", "bold" }) do
+    eq(config.setup({ border = v }).border, v)
+  end
+  local t = { "+", "-", "+", "|", "+", "-", "+", "|" }
+  eq(config.setup({ border = t }).border, t)
+end
+
+T["border: invalid values fall back to the default with a warning"] = function()
+  local notify = vim.notify
+  local warned = 0
+  vim.notify = function() warned = warned + 1 end
+  for _, v in ipairs({ "bogus", 1, true }) do
+    eq(config.setup({ border = v }).border, "single")
+  end
+  vim.notify = notify
+  eq(warned, 3)
+end
+
 return T
