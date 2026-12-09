@@ -1151,6 +1151,62 @@ T["bulk operations: on rollback after a mid-way write failure, the restored even
   child.stop()
 end
 
+T["bulk operations: delete / undo / redo write the year file once; a failed final write rolls everything back"] = function()
+  local old = "2026-11-01T00:00:00Z"
+  local dir = start("{ confirm_delete = false }", {
+    { id = "a", title = "a", start = "2026-11-24", updated = old },
+    { id = "b", title = "b", start = "2026-11-24", updated = old },
+    { id = "c", title = "c", start = "2026-11-24", updated = old },
+  })
+  local path = dir .. "/default/2026.json"
+  -- Count atomic writes (tmp file renamed over the year file); _G.fail_writes makes that many renames fail first
+  child.lua([[
+    _G.writes, _G.fail_writes = 0, 0
+    local orig = vim.uv.fs_rename
+    vim.uv.fs_rename = function(...)
+      if _G.fail_writes > 0 then
+        _G.fail_writes = _G.fail_writes - 1
+        return nil, "EIO: io error"
+      end
+      _G.writes = _G.writes + 1
+      return orig(...)
+    end
+  ]])
+  local function writes()
+    return child.lua_get("_G.writes")
+  end
+  child.type_keys("v", "d")
+  eq(nevents(), 0)
+  eq(writes(), 1)
+  eq(#vim.json.decode(H.read(path)).events, 3) -- tombstones
+  child.type_keys("u")
+  eq(nevents(), 3)
+  eq(writes(), 2)
+  child.type_keys("<C-r>")
+  eq(nevents(), 0)
+  eq(writes(), 3)
+  child.type_keys("u")
+  eq(nevents(), 3)
+  local before = H.read(path)
+  -- The batch's single write fails: the deletion is undone in memory and the original contents are written back
+  child.lua("_G.fail_writes = 1")
+  child.type_keys("v", "d")
+  assert(child.lua_get("_G.last_msg"):find("io error", 1, true), child.lua_get("_G.last_msg"))
+  eq(nevents(), 3)
+  eq(vim.json.decode(H.read(path)), vim.json.decode(before))
+  eq(vim.fn.glob(dir .. "/default/*.lock"), "")
+  -- A failed undo write keeps the undo step (it can be retried)
+  child.type_keys("<Esc>", "v", "d") -- the failed delete left the selection active
+  eq(nevents(), 0)
+  child.lua("_G.fail_writes = 1")
+  child.type_keys("u")
+  assert(child.lua_get("_G.last_msg"):find("io error", 1, true), child.lua_get("_G.last_msg"))
+  eq(nevents(), 0)
+  child.type_keys("u")
+  eq(nevents(), 3)
+  child.stop()
+end
+
 T["week_start = 0: month/week view column order and 0/$ movement start on Sunday, default is Monday"] = function()
   for ws, want in pairs({ [0] = { "2026-11-22", "2026-11-28", "Sun.*Mon.*Sat" }, [1] = { "2026-11-23", "2026-11-29", "Mon.*Sat.*Sun" } }) do
     start(ws == 0 and "{ week_start = 0 }" or "{}")

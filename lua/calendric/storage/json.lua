@@ -426,6 +426,18 @@ end
 
 -- Write a year file after pruning tombstones
 function Store:_save(cal, year)
+  local b = self._batch
+  if b then -- written once when the batch ends; keep the order of the last saves (a move's destination before its source)
+    local path = self:path(cal, year)
+    for i, d in ipairs(b.dirty) do
+      if d.path == path then
+        table.remove(b.dirty, i)
+        break
+      end
+    end
+    b.dirty[#b.dirty + 1] = { cal = cal, year = year, path = path }
+    return true
+  end
   vim.fn.mkdir(vim.fs.joinpath(self.dir, cal), "p")
   local cutoff = self:_stamp(self.clock() - TOMBSTONE_DAYS * 86400)
   local tombs = {}
@@ -479,30 +491,106 @@ function Store:_sync(cal, year)
   return true
 end
 
---- Lock files={ {cal, year}, ... } (ascending order) + merge, then run fn(). fn returns true | nil, err
-function Store:_write(files, fn)
+-- Lock files={ {cal, year}, ... } (ascending order) + merge them (§6.4 steps 1-2). Returns: handles | nil, err
+-- held: optional set of paths already locked (skipped). On failure the handles taken here are released.
+function Store:_lock(files, held)
   local entries = {}
   for _, f in ipairs(files) do
-    vim.fn.mkdir(vim.fs.joinpath(self.dir, f[1]), "p")
-    entries[#entries + 1] = { cal = f[1], key = f[2], path = self:path(f[1], f[2]) }
+    local path = self:path(f[1], f[2])
+    if not (held and held[path]) then
+      vim.fn.mkdir(vim.fs.joinpath(self.dir, f[1]), "p")
+      entries[#entries + 1] = { cal = f[1], key = f[2], path = path }
+    end
   end
   local handles, err = lock.acquire_many(entries, { now = self.clock, on_wait = self.on_lock_wait })
   if not handles then
     return nil, err
   end
-  local ok, res, rerr = pcall(function()
+  local ok, res, serr = pcall(function()
     for _, e in ipairs(entries) do
-      local sok, serr = self:_sync(e.cal, e.key)
+      local sok, e2 = self:_sync(e.cal, e.key)
       if not sok then
-        return nil, serr
+        return nil, e2
       end
     end
-    return fn()
+    return true
   end)
+  if not (ok and res) then
+    lock.release(handles)
+    if not ok then
+      error(res, 0)
+    end
+    return nil, serr
+  end
+  for _, e in ipairs(held and entries or {}) do
+    held[e.path] = true
+  end
+  return handles
+end
+
+--- Lock files={ {cal, year}, ... } (ascending order) + merge, then run fn(). fn returns true | nil, err
+function Store:_write(files, fn)
+  local b = self._batch
+  if b then -- files of the batch stay locked until it ends; lock (and merge) only the ones not held yet
+    local handles, err = self:_lock(files, b.held)
+    if not handles then
+      return nil, err
+    end
+    vim.list_extend(b.handles, handles)
+    return fn()
+  end
+  local handles, err = self:_lock(files)
+  if not handles then
+    self:_flush()
+    return nil, err
+  end
+  local ok, res, rerr = pcall(fn)
   lock.release(handles)
   self:_flush()
   if not ok then
     error(res, 0)
+  end
+  return res, rerr
+end
+
+--- Run fn() as one write batch (§6.4 for bulk operations): files={ {cal, key}, ... } are loaded, locked (ascending
+--- order) and merged first, add/update/remove inside fn change memory only, and each changed file is written once
+--- (atomically) before the locks are released. Files outside `files` are locked when first written.
+--- fn returns true | nil, err; the changed files are written either way (fn is expected to have rolled back its
+--- changes on failure). Returns: fn's result | nil, err (load, lock or write failure)
+function Store:batch(files, fn)
+  assert(not self._batch, "nested store batch")
+  for _, f in ipairs(files) do
+    local _, err = self:load_year(f[1], f[2])
+    if err then
+      return nil, err
+    end
+  end
+  local held = {}
+  local handles, err = self:_lock(files, held)
+  if not handles then
+    self:_flush()
+    return nil, err
+  end
+  local b = { held = held, handles = handles, dirty = {} }
+  self._batch = b
+  local ok, res, rerr = pcall(fn)
+  self._batch = nil
+  local wok, werr = true, nil
+  if ok then
+    for _, d in ipairs(b.dirty) do
+      wok, werr = self:_save(d.cal, d.year)
+      if not wok then
+        break
+      end
+    end
+  end
+  lock.release(b.handles)
+  self:_flush()
+  if not ok then
+    error(res, 0)
+  elseif not wok then
+    return nil, werr
   end
   return res, rerr
 end
@@ -552,6 +640,20 @@ local function start_year(ev)
     return "recurring"
   end
   return y and tonumber(y)
+end
+
+--- Files ({cal, key} list) that add/update (x = event) or remove (x = id) would write, for Store:batch
+function Store:files_of(kind, x)
+  local loc = self.loc[kind == "remove" and x or x.id]
+  local files = {}
+  if loc then
+    files[1] = { loc.cal, loc.year }
+  end
+  local year = kind ~= "remove" and start_year(x)
+  if year then
+    files[#files + 1] = { x.calendar or (loc and loc.cal) or self.default_calendar, year }
+  end
+  return files
 end
 
 local function remove_by_id(list, id)

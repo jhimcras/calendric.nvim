@@ -184,6 +184,42 @@ local function exec(s, op, rollback)
   return inv
 end
 
+-- Apply the operations in order as one store batch, so each file is locked, merged and written once however many
+-- events change. If any fails (or the final write does), undo those already applied so the store and model stay as
+-- they were. Returns: list of inverse operations (in application order) | nil, err
+local function run_ops(s, ops)
+  local files = {}
+  for _, op in ipairs(ops) do
+    vim.list_extend(files, s.store:files_of(op[1], op[2]))
+  end
+  local done, applied = {}, false
+  local function rollback()
+    for i = #done, 1, -1 do
+      exec(s, done[i], true)
+    end
+    return true
+  end
+  local ok, e = s.store:batch(files, function()
+    for _, op in ipairs(ops) do
+      local inv, xe = exec(s, op)
+      if not inv then
+        rollback()
+        return nil, xe
+      end
+      done[#done + 1] = inv
+    end
+    applied = true
+    return true
+  end)
+  if not ok then
+    if applied then -- writing the files failed: undo in memory and write the original contents back
+      s.store:batch(files, rollback)
+    end
+    return nil, e
+  end
+  return done
+end
+
 -- Apply the operations in order. If any fails, undo those already applied and return nil, err.
 -- On success, record them as one undo step and redraw.
 local function apply_ops(s, ops)
@@ -202,16 +238,9 @@ local function apply_ops(s, ops)
       end
     end
   end
-  local done = {}
-  for _, op in ipairs(ops) do
-    local inv, e = exec(s, op)
-    if not inv then
-      for i = #done, 1, -1 do
-        exec(s, done[i], true)
-      end
-      return nil, e
-    end
-    done[#done + 1] = inv
+  local done, e = run_ops(s, ops)
+  if not done then
+    return nil, e
   end
   push_undo(s, done)
   s.cursor.event_idx = nil
@@ -1098,16 +1127,13 @@ end
 -- Apply a saved list of operations in reverse from the end. Returns: list of inverse operations (in application order) | nil, err
 -- On failure, undo what was already applied so the store and model stay as they were
 local function replay(s, ops)
-  local invs = {}
+  local rev = {}
   for i = #ops, 1, -1 do
-    local inv, e = exec(s, ops[i])
-    if not inv then
-      for j = #invs, 1, -1 do
-        exec(s, invs[j], true)
-      end
-      return nil, e
-    end
-    invs[#invs + 1] = inv
+    rev[#rev + 1] = ops[i]
+  end
+  local invs, e = run_ops(s, rev)
+  if not invs then
+    return nil, e
   end
   s.cursor.event_idx = nil
   require("calendric.render").draw(s)

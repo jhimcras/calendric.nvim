@@ -216,6 +216,88 @@ T["delete"] = function()
   eq((store:remove(ev.id)), nil)
 end
 
+T["batch: merges external changes first, holds the locks, and writes each changed file once at the end"] = function()
+  local store, dir = H.store()
+  local a, b, c = H.event({ start = "2026-11-02" }), H.event({ start = "2026-11-03" }), H.event({ start = "2027-01-05" })
+  for _, ev in ipairs({ a, b, c }) do
+    assert(store:add(ev))
+  end
+  -- An external tool adds an event to 2026 after we loaded it
+  local p26, p27 = dir .. "/default/2026.json", dir .. "/default/2027.json"
+  local data = vim.json.decode(H.read(p26))
+  table.insert(data.events, { id = "ext", title = "external", start = "2026-12-01", updated = "2026-12-01T00:00:00Z" })
+  H.write(p26, vim.json.encode(data))
+  local before26 = H.read(p26)
+  local renames, orig = 0, uv.fs_rename
+  uv.fs_rename = function(...)
+    renames = renames + 1
+    return orig(...)
+  end
+  local ok, err = store:batch({ { "default", 2026 }, { "default", 2027 } }, function()
+    assert(uv.fs_stat(p26 .. ".lock") and uv.fs_stat(p27 .. ".lock"))
+    assert(store:get("ext")) -- merged before fn runs
+    assert(store:remove(a.id))
+    assert(store:remove(b.id))
+    local moved = vim.deepcopy(c)
+    moved.start = "2026-12-24"
+    assert(store:update(moved))
+    eq(H.read(p26), before26) -- nothing written yet
+    return true
+  end)
+  uv.fs_rename = orig
+  eq({ ok, err }, { true, nil })
+  eq(renames, 2)
+  eq(uv.fs_stat(p26 .. ".lock"), nil)
+  eq(uv.fs_stat(p27 .. ".lock"), nil)
+  local fresh = H.store({ dir = dir })
+  eq(ids(fresh:load_year("default", 2026)), ids({ c, { id = "ext" } }))
+  eq(#fresh:load_year("default", 2027), 0)
+  eq(#fresh.tombs.default[2026], 2)
+end
+
+T["batch: failures release the locks (fn error, write failure, lock timeout)"] = function()
+  local store, dir = H.store()
+  local a = H.event({ start = "2026-11-02" })
+  assert(store:add(a))
+  local p = dir .. "/default/2026.json"
+  local files = { { "default", 2026 } }
+  local ok, msg = pcall(store.batch, store, files, function()
+    assert(store:remove(a.id))
+    error("boom")
+  end)
+  eq(ok, false)
+  assert(tostring(msg):find("boom", 1, true))
+  eq(uv.fs_stat(p .. ".lock"), nil)
+  eq(store._batch, nil)
+  assert(store:add(a)) -- the store is usable again (not stuck in the batch)
+
+  local orig = uv.fs_rename
+  uv.fs_rename = function()
+    return nil, "EIO: io error"
+  end
+  local res, err = store:batch(files, function()
+    return store:remove(a.id)
+  end)
+  uv.fs_rename = orig
+  eq(res, nil)
+  assert(err:find("io error", 1, true), err)
+  eq(uv.fs_stat(p .. ".lock"), nil)
+
+  local lock = require("calendric.storage.lock")
+  local timeout = lock.defaults.timeout_ms
+  lock.defaults.timeout_ms = 100
+  H.write(p .. ".lock", vim.json.encode({ pid = 1, host = "other", time = os.date("!%Y-%m-%dT%H:%M:%SZ") }))
+  local called = false
+  res, err = store:batch(files, function()
+    called = true
+    return true
+  end)
+  lock.defaults.timeout_ms = timeout
+  os.remove(p .. ".lock")
+  eq({ res, called }, { nil, false })
+  assert(err:find("lock timeout", 1, true), err)
+end
+
 T["id locations: a cold load of every year file, then an external rewrite drops only that file's ids"] = function()
   local dir = H.tmpdir()
   local function file(year, events)
