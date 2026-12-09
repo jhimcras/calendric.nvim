@@ -301,9 +301,17 @@ T["day view: long detail panel lines wrap to the indent"] = function()
   local e = ev("w", "abcdefghij", "2026-11-04", nil, { desc = "body" })
   m:add(e)
   m:expand(2026)
-  local lines, titles = day.panel_lines(m, m:events_on(date.ymd(2026, 11, 4)), 4)
+  local lines, titles, owners = day.panel_lines(m, m:events_on(date.ymd(2026, 11, 4)), 4)
   eq(lines, { "abcd", "efgh", "ij", "body" })
   eq({ titles[1].id, titles[2].id, titles[3].id, titles[4] }, { "w", "w", "w", nil })
+  -- Every line of the block (title and desc) belongs to the event; the separator between events belongs to none
+  m:add(ev("x", "xy", "2026-11-04", nil, { desc = "z" }))
+  m:expand(2026)
+  lines, titles, owners = day.panel_lines(m, m:events_on(date.ymd(2026, 11, 4)), 4)
+  eq(lines, { "abcd", "efgh", "ij", "body", "", "xy", "z" })
+  eq(vim.tbl_map(function(k)
+    return owners[k] and owners[k].id or "-"
+  end, { 1, 2, 3, 4, 5, 6, 7 }), { "w", "w", "w", "w", "-", "x", "x" })
 end
 
 local child = MiniTest.new_child_neovim()
@@ -606,6 +614,101 @@ T["day view: detail panel title emphasis, the cursor cell event's title is empha
   eq(titles(), { CalendricPanelTitle = { "종일1", "10:30 미팅" }, CalendricPanelTitleCursor = { "10:00 회의" } })
   child.type_keys("l") -- second lane ("미팅")
   eq(titles(), { CalendricPanelTitle = { "종일1", "10:00 회의" }, CalendricPanelTitleCursor = { "10:30 미팅" } })
+  child.stop()
+end
+
+T["detail panel: the emphasized event's whole block gets a panel-width background box and its title an underline"] = function()
+  start("{ day_start = 8, slot_minutes = 60 }", OVERLAP)
+  child.o.columns = 120
+  child.type_keys("gd", "zp")
+  -- Buffer highlights of the day view panel: group -> list of painted texts
+  local function groups()
+    return child.lua_get([[(function()
+      local out = {}
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, require("calendric.render").ns, 0, -1, { details = true })) do
+        local g = m[4].hl_group
+        if g == "CalendricPanelBlock" or g == "CalendricPanelTitleCursor" then
+          local line = vim.api.nvim_buf_get_lines(0, m[2], m[2] + 1, false)[1]
+          out[g] = out[g] or {}
+          table.insert(out[g], line:sub(m[3] + 1, m[4].end_col))
+        end
+      end
+      return out
+    end)()]])
+  end
+  local g = groups()
+  eq(g.CalendricPanelTitleCursor, { "종일1" })
+  eq(#g.CalendricPanelBlock, 3) -- title + 2 desc lines, not the separator or other events
+  assert(vim.startswith(g.CalendricPanelBlock[1], "종일1") and vim.startswith(g.CalendricPanelBlock[2], "첫째 줄"))
+  assert(vim.startswith(g.CalendricPanelBlock[3], "  둘째 줄"))
+  local widths = vim.tbl_map(function(t)
+    return child.fn.strdisplaywidth(t)
+  end, g.CalendricPanelBlock)
+  eq(widths[1] == widths[2] and widths[2] == widths[3] and widths[1] > 20, true) -- same width: a rectangle across the panel
+  child.type_keys("j", "j", "j", "j") -- 10:00 first lane ("회의")
+  g = groups()
+  eq(g.CalendricPanelTitleCursor, { "10:00 회의" })
+  eq(#g.CalendricPanelBlock, 2)
+  assert(vim.startswith(g.CalendricPanelBlock[2], "회의 상세"))
+  -- Title: Title glyphs + underline on the block background
+  local hl = child.lua_get("vim.api.nvim_get_hl(0, { name = 'CalendricPanelTitleCursor', link = false })")
+  local block = child.lua_get("vim.api.nvim_get_hl(0, { name = 'CalendricPanelBlock', link = false })")
+  eq(hl.underline, true)
+  eq(hl.bg, block.bg)
+  eq(hl.fg, child.lua_get("vim.api.nvim_get_hl(0, { name = 'Title', link = false }).fg"))
+  child.stop()
+end
+
+-- Overlay panel chunks (month view right panel, bottom panel): group -> list of chunk texts
+local function overlay_groups()
+  return child.lua_get([[(function()
+    local out = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, require("calendric.render").ns_header, 0, -1, { details = true })) do
+      for _, ch in ipairs(m[4].virt_text or {}) do
+        local g = ch[2]
+        if g == "CalendricPanelBlock" or g == "CalendricPanelTitleCursor" then
+          out[g] = out[g] or {}
+          table.insert(out[g], ch[1])
+        end
+      end
+    end
+    return out
+  end)()]])
+end
+
+T["detail panel: block box and title underline also in the month view right panel and the bottom panel"] = function()
+  start("{ day_start = 8, slot_minutes = 60 }", OVERLAP)
+  child.o.columns = 120
+  child.o.lines = 30
+  child.lua("vim.wait(100, function() return false end)")
+  child.type_keys("zp")
+  eq(overlay_groups(), {}) -- nothing picked: no emphasis
+  child.type_keys("<Tab>")
+  local function check(where)
+    local g = overlay_groups()
+    eq(#g.CalendricPanelTitleCursor, 1)
+    -- Picked event block: title line rest + every desc line fill the panel width
+    local w = S("panel.width")
+    local title = g.CalendricPanelTitleCursor[1]
+    local rest = 0
+    for _, t in ipairs(g.CalendricPanelBlock) do
+      if t:match("^%s*$") then
+        rest = rest + 1
+        eq(child.fn.strdisplaywidth(title .. t), w)
+      else
+        eq(child.fn.strdisplaywidth(t), w)
+      end
+    end
+    eq(rest <= 1, true)
+    assert(#g.CalendricPanelBlock >= 2, where)
+  end
+  check("right")
+  eq(S("panel.bottom"), vim.NIL)
+  child.o.columns = 70
+  child.o.lines = 40
+  child.lua("vim.wait(100, function() return false end)")
+  eq(S("panel.bottom"), true)
+  check("bottom")
   child.stop()
 end
 

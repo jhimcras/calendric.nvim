@@ -395,8 +395,10 @@ lines.
   lines, the column where the body starts after a marker like `-` or `1.`).
 - Moving the cursor updates the contents and emphasis, and changing the date
   scrolls the panel back to the top.
-- Title lines are painted with `CalendricPanelTitle`, and titles of
-  emphasized events with `CalendricPanelTitleCursor`. Emphasized events: the
+- Title lines are painted with `CalendricPanelTitle`. The whole block of an
+  emphasized event (title and description lines) gets a background box
+  across the panel width with `CalendricPanelBlock`, and its title is
+  underlined with `CalendricPanelTitleCursor`. Emphasized events: the
   picked event (month view `<Tab>`, week/day view `]e`/`[e`, click) if any,
   otherwise the events in the cursor cell (week/day view all-day row or time
   slot). In the month view nothing is emphasized if no event is picked or
@@ -625,7 +627,8 @@ Group                     Purpose                    Default link ~
 `CalendricNowSlot`        Week/day view current time slot background  `#fff1b8` (dark `#4a4531`)
 `CalendricSearch`         Search matches             `Search`
 `CalendricPanelTitle`     Detail panel event titles  `Title`
-`CalendricPanelTitleCursor` Detail panel titles of emphasized events `CalendricCursor`
+`CalendricPanelBlock`     Detail panel block box of emphasized events `CalendricCursor`
+`CalendricPanelTitleCursor` Detail panel titles of emphasized events `CalendricPanelTitle` + `CalendricPanelBlock` background + underline
 `CalendricSelected`       visual selection           `DiffChange`
 `CalendricHiddenCursor`   Hides the real cursor      `blend=100`
 

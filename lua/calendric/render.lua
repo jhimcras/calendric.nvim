@@ -210,15 +210,16 @@ local function month_panel(s)
   overlay_panel(s, require("calendric.view.day").emphasis({ evs[s.cursor.event_idx or 0] }))
 end
 
--- Overlay chunks of panel line k (including title line emphasis, width p.width)
+-- Overlay chunks of panel line k (width p.width). Emphasized events: the whole block gets a background box, the title an underline
 local function panel_chunks(p, k)
   local text = layout.fit(p.lines[k] or "", p.width)
-  local tev = p.titles[k]
+  local tev, owner = p.titles[k], p.owners[k]
+  local block = owner and p.cur[owner.id] and "CalendricPanelBlock" or nil
   if tev then
     local t = text:gsub("%s+$", "")
-    return { { t, p.cur[tev.id] and "CalendricPanelTitleCursor" or "CalendricPanelTitle" }, { text:sub(#t + 1) } }
+    return { { t, block and "CalendricPanelTitleCursor" or "CalendricPanelTitle" }, { text:sub(#t + 1), block } }
   end
-  return { { text } }
+  return { { text, block } }
 end
 
 -- Draw the bottom detail panel as an overlay on the bottom panel_h lines of the window (column title on the top border, body, bottom border)

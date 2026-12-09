@@ -82,9 +82,10 @@ end
 
 --- Detail panel contents: collects the detail text (desc) of the day's events (in list order). Each event has a title line (with the time for timed events)
 --- followed by its desc, separated by blank lines. Events without a desc are skipped. Lines wider than w are wrapped with M.wrap
---- Returns: lines, titles (line number -> the event of that title line; every line of a wrapped title)
+--- Returns: lines, titles (line number -> the event of that title line; every line of a wrapped title),
+---          owners (line number -> the event whose block (title and desc lines) holds that line; nil for separators)
 function M.panel_lines(model, list, w)
-  local lines, titles = {}, {}
+  local lines, titles, owners = {}, {}, {}
   local function add(l)
     vim.list_extend(lines, M.wrap(l, w))
   end
@@ -101,9 +102,12 @@ function M.panel_lines(model, list, w)
       for _, l in ipairs(vim.split(ev.desc, "\n", { plain = true })) do
         add(l)
       end
+      for k = first, #lines do
+        owners[k] = ev
+      end
     end
   end
-  return lines, titles
+  return lines, titles, owners
 end
 
 --- Split the events of date j in day view order: all-day area (multi-day events, then all-day events), timed events (by start time)
@@ -138,8 +142,8 @@ end
 --- top: scroll offset. Returns: the opts.panel format of week.build
 function M.panel(model, j, pw, top)
   local allday, timed = split(model, j)
-  local lines, titles = M.panel_lines(model, vim.list_extend(vim.list_extend({}, allday), timed), pw - 1)
-  return { width = pw - 1, lines = lines, titles = titles, top = top }
+  local lines, titles, owners = M.panel_lines(model, vim.list_extend(vim.list_extend({}, allday), timed), pw - 1)
+  return { width = pw - 1, lines = lines, titles = titles, owners = owners, top = top }
 end
 
 --- Set of event ids to emphasize in the detail panel: if an event is picked (evs[idx]) among the cursor cell's events evs, just that one, otherwise all of evs

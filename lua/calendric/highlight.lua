@@ -15,7 +15,7 @@ local LINKS = {
   CalendricNow = "CursorLineNr",
   CalendricSearch = "Search",
   CalendricPanelTitle = "Title",
-  CalendricPanelTitleCursor = "CalendricCursor",
+  CalendricPanelBlock = "CalendricCursor",
 }
 
 --- Weekday number (0=Sun, 6=Sat) -> weekend highlight group (nil for weekdays)
@@ -121,6 +121,10 @@ function M.setup()
   -- Week/day view cursor: the cursor background covers the event background, so add a text color contrasting with it when none is set
   local cur = vim.api.nvim_get_hl(0, { name = "CalendricCursor", link = false })
   set("CalendricCursorEvent", vim.tbl_extend("force", cur, { fg = cur.fg or cur.bg and text_for(cur.bg, dark) or nil }))
+  -- Emphasized detail panel title: Title glyphs + underline on the block box background
+  local title = vim.api.nvim_get_hl(0, { name = "CalendricPanelTitle", link = false })
+  local block = vim.api.nvim_get_hl(0, { name = "CalendricPanelBlock", link = false })
+  set("CalendricPanelTitleCursor", vim.tbl_extend("force", title, { bg = block.bg, ctermbg = block.ctermbg, underline = true }))
   -- Events: pastel background + shared text color, start/end cells use the accent background
   local colors = palette()
   local event_bg = dark and 0x5E93B3 or 0xB8E0F6

@@ -70,7 +70,7 @@ end
 ---       panel_width (week view right detail panel width | nil), panel_top (the week view builds the panel here from the cursor date),
 ---       days (list of JDNs; the cursor date's week if omitted), allday ({items, ncol}; model:week if omitted),
 ---       col_header (column title line; day view), panel({width, lines = list of lines, titles = {line number -> event}|nil (title lines),
----       top = scroll offset|nil}|nil; day view detail panel: the whole body below the column titles is one cell, shown from the line after the top-th)
+---       owners = {line number -> event}|nil (lines of each event block), top = scroll offset|nil}|nil; day view detail panel: the whole body below the column titles is one cell, shown from the line after the top-th)
 --- cursor.lane: in the all-day area, the all-day row number (week/day views); in a time slot, the overlap lane number (day view) (nil = 1). Clamped here if out of range.
 --- Returns { lines, hls, header(winbar), locate(jdn, slot, lane) -> {row, col, end_col}|nil, range = {first, last} (slot start minutes),
 ---        hit(row, col) -> { jdn, slot|nil (all-day area), lane|nil, ev|nil } | nil (0-based buffer line, display column; for the mouse),
@@ -497,9 +497,13 @@ function M.build(opts)
     pinfo = { top = math.max(0, math.min(panel.top or 0, max)), max = max, rows = #pbody, col = vim.fn.strdisplaywidth(lines[pbody[1] + 1]) }
     for k, r in ipairs(pbody) do
       local text, tev = layout.fit(panel.lines[k + pinfo.top] or "", panel.width), (panel.titles or {})[k + pinfo.top]
+      local owner, col = (panel.owners or {})[k + pinfo.top], #lines[r + 1]
+      local block = owner and cur[owner.id]
+      if block then -- emphasized event: background box over the whole block, panel width
+        hls[#hls + 1] = { row = r, col = col, end_col = col + #text, group = "CalendricPanelBlock" }
+      end
       if tev then
-        local col = #lines[r + 1]
-        hls[#hls + 1] = { row = r, col = col, end_col = col + #(text:gsub("%s+$", "")), group = cur[tev.id] and "CalendricPanelTitleCursor" or "CalendricPanelTitle" }
+        hls[#hls + 1] = { row = r, col = col, end_col = col + #(text:gsub("%s+$", "")), group = block and "CalendricPanelTitleCursor" or "CalendricPanelTitle" }
       end
       lines[r + 1] = lines[r + 1] .. text .. "│"
     end
