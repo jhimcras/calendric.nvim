@@ -167,10 +167,14 @@ Other ~
                             Switch the color mode (|calendric-highlights|).
                             Without an argument, toggles light/dark; `auto`
                             follows vim 'background'. Applied immediately.
+:Calendric timezone [{zone}]
+                            Temporarily change the display time zone to the
+                            IANA `{zone}` (|calendric-timezone|). Without an
+                            argument, restores the configured/OS zone.
 
-Subcommand names and the `view`/`theme` arguments support command-line
-completion. Running `goto`/`view` etc. while no calendar is open opens the
-calendar first.
+Subcommand names and the `view`/`theme`/`timezone` arguments support
+command-line completion. Running `goto`/`view` etc. while no calendar is open
+opens the calendar first.
 
 ==============================================================================
 5. Keymaps / actions                                       *calendric-keymaps*
@@ -512,6 +516,15 @@ are not supported.
   > the `/etc/localtime` link > `/etc/timezone` > `timedatectl` (the registry
   on Windows) > a fixed offset (one warning). Detection runs once at startup
   and is cached.
+- `:Calendric timezone {zone}` temporarily changes the display time zone
+  (until restored with `:Calendric timezone` or Neovim exits). New events
+  then default to that zone, so times typed in the grid, the edit float and
+  `:Calendric add` mean display-zone times.
+- The edit float shows a timed event's times in its own `tz`. If that differs
+  from the display time zone, the `time:` line gets a comment with the zone
+  and the display-zone time, e.g.
+  `time:  20:00-21:30  # EST (America/New_York) = 2026-12-25 10:00-11:30 KST`.
+  Times typed there stay in the event's `tz`.
 - `extra_timezones = { "UTC", "America/Los_Angeles" }`: adds columns to the
   week/day view time scale and shows the times alongside in details. The
   month view shows local time only.

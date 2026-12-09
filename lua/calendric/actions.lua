@@ -1462,6 +1462,26 @@ function M.reload()
   end
 end
 
+--- Temporarily change the display time zone (:Calendric timezone {zone}); with no zone, restore the configured/OS zone
+function M.timezone(zone)
+  local s = session()
+  local tz = require("calendric.tz")
+  if zone and zone ~= "" and not tz.exists(zone) then
+    return err("unknown time zone: " .. zone)
+  end
+  tz.set_display_zone(zone ~= "" and zone or nil)
+  if not s then
+    return
+  end
+  -- Event dates/times in the model depend on the display zone: rebuild it
+  s.model.display_tz = tz.local_zone()
+  s.model:clear()
+  s.loaded, s.rec_loaded = {}, nil
+  s.cursor.event_idx = nil
+  require("calendric.render").draw(s)
+  vim.notify("calendric: display time zone: " .. s.model.display_tz)
+end
+
 function M.close()
   require("calendric").close()
 end

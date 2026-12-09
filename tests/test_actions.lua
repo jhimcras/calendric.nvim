@@ -1322,4 +1322,35 @@ T["display flags: no saved state or an unreadable file opens with the configured
   child.stop()
 end
 
+T[":Calendric timezone: temporarily changes the display time zone, with completion"] = function()
+  local ny = { id = "ny1", title = "NY", start = "2026-03-08T01:30", ["end"] = "2026-03-08T02:00", tz = "America/New_York", calendar = "default" }
+  start(nil, { ny })
+  child.cmd("Calendric goto 2026-03-08")
+  local function info()
+    return child.lua_get([[require("calendric").session.model.info["ny1"] and { require("calendric").session.model.info["ny1"].time, require("calendric").session.model.display_tz }]])
+  end
+  eq(info(), { "15:30", "Asia/Seoul" })
+  child.lua([[_G.last_msg = nil]])
+  child.cmd("Calendric timezone America/New_York")
+  eq(info(), { "01:30", "America/New_York" })
+  assert(child.lua_get("_G.last_msg"):find("America/New_York", 1, true))
+  -- Detail shows the display zone
+  eq(child.lua_get([[require("calendric.view.day").detail(require("calendric").session.model, require("calendric").session.store, require("calendric").session.model.events["ny1"], { local_tz = require("calendric.tz").local_zone() })[2] ]]), "01:30-02:00 " .. child.lua_get([[require("calendric.view.week").abbr("America/New_York")]]))
+  -- Unknown zone: error, unchanged
+  child.cmd("Calendric timezone Mars/Base")
+  assert(child.lua_get("_G.last_msg"):find("unknown time zone", 1, true))
+  eq(info(), { "01:30", "America/New_York" })
+  -- New events take the display zone (the times typed are display-zone times)
+  child.cmd("Calendric add 2026-03-09 09:00 x")
+  eq(child.lua_get([[(function() for _, e in pairs(require("calendric").session.model.events) do if e.title == "x" then return { e.tz, e.start } end end end)()]]), { "America/New_York", "2026-03-09T09:00" })
+  -- No argument: back to the configured/OS zone
+  child.cmd("Calendric timezone")
+  eq(info(), { "15:30", "Asia/Seoul" })
+  -- Completion
+  local c = child.lua_get([[require("calendric").complete("America/New_", "Calendric timezone America/New_")]])
+  eq(vim.tbl_contains(c, "America/New_York"), true)
+  eq(vim.tbl_contains(child.lua_get([[require("calendric").complete("time", "Calendric time")]]), "timezone"), true)
+  child.stop()
+end
+
 return T

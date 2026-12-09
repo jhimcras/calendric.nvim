@@ -171,8 +171,26 @@ function M.parse(lines)
   return build(f, sd, ed, t1, t2)
 end
 
---- Event -> edit buffer lines
-function M.serialize(ev)
+-- Comment for the time line of an event whose tz differs from the display zone: the times are in ev.tz; also show them in the display zone
+local function tz_note(ev, zone)
+  if not (zone and ev.tz and ev.tz ~= zone and ev.start:find("T", 1, true)) then
+    return ""
+  end
+  local tz, abbr = require("calendric.tz"), require("calendric.view.week").abbr
+  local note = "  # " .. abbr(ev.tz) .. " (" .. ev.tz .. ")"
+  local a, b = tz.convert(ev.start, ev.tz, zone), tz.convert(ev["end"] or ev.start, ev.tz, zone)
+  if a and b then
+    note = note .. " = " .. a:sub(1, 10) .. " " .. a:sub(12, 16)
+    if b ~= a then
+      note = note .. "-" .. (b:sub(1, 10) ~= a:sub(1, 10) and (b:sub(1, 10) .. " ") or "") .. b:sub(12, 16)
+    end
+    note = note .. " " .. abbr(zone)
+  end
+  return note
+end
+
+--- Event -> edit buffer lines. zone: display time zone; if the event's tz differs, the time line notes its tz and the display-zone time
+function M.serialize(ev, zone)
   local sd = ev.start:sub(1, 10)
   local ed = (ev["end"] or ev.start):sub(1, 10)
   local lines = {
@@ -183,7 +201,7 @@ function M.serialize(ev)
   if not ev.all_day then
     local t1 = ev.start:match("T(%d%d:%d%d)")
     local t2 = (ev["end"] or ev.start):match("T(%d%d:%d%d)")
-    lines[#lines + 1] = "time:  " .. t1 .. (t2 ~= t1 and ("-" .. t2) or "")
+    lines[#lines + 1] = "time:  " .. t1 .. (t2 ~= t1 and ("-" .. t2) or "") .. tz_note(ev, zone)
   end
   vim.list_extend(lines, {
     "color: " .. (ev.color or ""),
@@ -573,7 +591,7 @@ function M.open(s, ev, ctx)
     base.start = string.format("%sT%02d:%02d", s.cursor.date, math.floor(slot / 60), slot % 60)
     base.all_day = false
   end
-  local lines = M.serialize(base)
+  local lines = M.serialize(base, require("calendric.tz").local_zone())
   local buf = edit_buf("calendric://edit/" .. (base.id or "new") .. "/", lines)
   vim.bo[buf].filetype = "calendric-edit"
   local win = open_float(s, buf, math.max(#lines + 3, 10), is_new and " New event " or " Edit event ")

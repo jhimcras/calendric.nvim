@@ -254,6 +254,7 @@ M.commands = {
   view = with_session(action("view")),
   search = with_session(action("search_quickfix")),
   reload = with_session(action("reload")),
+  timezone = with_session(action("timezone")),
   holidays = function()
     require("calendric.holidays").fetch()
   end,
@@ -293,6 +294,11 @@ function M.complete(lead, line)
     return vim.tbl_filter(function(n)
       return vim.startswith(n, lead)
     end, { "light", "dark", "auto" })
+  end
+  if line:match("^%S+%s+timezone%s+%S*$") then
+    return vim.tbl_filter(function(n)
+      return vim.startswith(n, lead)
+    end, require("calendric.tz").names())
   end
   if line:match("^%S+%s+%S*$") then
     return vim.tbl_filter(function(n)

@@ -426,4 +426,20 @@ T["quick add: an MM-DD range end with an earlier month is in the next year"] = f
   eq(select(2, editor.parse_quick("2026-11-05..11-02 x")), "end is before start")
 end
 
+T["time line notes the event tz and the display-zone time when the tz differs"] = function()
+  local ny = H.event({ title = "NYcall", start = "2026-12-24T20:00", ["end"] = "2026-12-24T21:30", all_day = false, tz = "America/New_York", calendar = "default" })
+  eq(editor.serialize(ny, "Asia/Seoul")[4], "time:  20:00-21:30  # EST (America/New_York) = 2026-12-25 10:00-11:30 KST")
+  -- The note is a comment: saving keeps the time in the event's tz
+  local f = assert(editor.parse(editor.serialize(ny, "Asia/Seoul")))
+  eq(editor.apply(ny, f, "Asia/Seoul"), ny)
+  -- Same tz / floating / all-day / no zone given: unchanged
+  local kst = H.event({ start = "2026-11-02T13:00", ["end"] = "2026-11-02T14:00", all_day = false, tz = "Asia/Seoul", calendar = "default" })
+  eq(editor.serialize(kst, "Asia/Seoul")[4], "time:  13:00-14:00")
+  eq(editor.serialize(H.event({ start = "2026-11-02T13:00", all_day = false }), "Asia/Seoul")[4], "time:  13:00")
+  eq(editor.serialize(ny)[4], "time:  20:00-21:30")
+  -- End on another display date shows that date
+  local late = H.event({ start = "2026-12-24T09:00", ["end"] = "2026-12-24T11:00", all_day = false, tz = "America/New_York" })
+  eq(editor.serialize(late, "Asia/Seoul")[4], "time:  09:00-11:00  # EST (America/New_York) = 2026-12-24 23:00-2026-12-25 01:00 KST")
+end
+
 return T

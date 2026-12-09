@@ -253,13 +253,26 @@ function M.detect(deps)
   return "Etc/GMT" .. (hours > 0 and "-" or "+") .. math.abs(hours), "fallback"
 end
 
-local local_zone
---- Cached local time zone (config.timezone if set). refresh=true forces re-detection.
+local local_zone, display_zone
+--- Cached local time zone (config.timezone if set), or the zone set by set_display_zone. refresh=true forces re-detection.
+--- This is the display time zone and the default tz of new events.
 function M.local_zone(refresh)
   if refresh or not local_zone then
     local_zone = require("calendric.config").options.timezone or M.detect()
   end
-  return local_zone
+  return display_zone or local_zone
+end
+
+--- Temporarily override the display time zone (:Calendric timezone). nil restores the configured/detected zone
+function M.set_display_zone(name)
+  display_zone = name
+end
+
+--- Bundled zone names (sorted, for completion)
+function M.names()
+  local names = vim.tbl_keys(require("calendric.tz.data"))
+  table.sort(names)
+  return names
 end
 
 return M
