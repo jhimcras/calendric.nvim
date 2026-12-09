@@ -232,7 +232,7 @@ function Store:_set_file(cal, year, raw, all, merge)
     if not ev.deleted then
       ev.calendar = cal
       local _, terr = tz.normalize_event(ev)
-      local key = tostring(ev.id) .. " " .. tostring(ev.tz)
+      local key = terr and (tostring(ev.id) .. " " .. tostring(ev.tz))
       if terr and not tz_warned[key] then
         tz_warned[key] = true
         vim.notify(
@@ -246,26 +246,30 @@ function Store:_set_file(cal, year, raw, all, merge)
     end
     put(ev)
   end
-  for id, loc in pairs(self.loc) do
-    if loc.cal == cal and loc.year == year then
-      self.loc[id] = nil
+  if self.files[cal][year] then -- loc only points at loaded files: skip the full scan on a first load (search loads every year)
+    for id, loc in pairs(self.loc) do
+      if loc.cal == cal and loc.year == year then
+        self.loc[id] = nil
+      end
     end
   end
   local live, tombs = {}, {}
+  local where = { cal = cal, year = year } -- shared by every id of the file (loc entries are never mutated)
   for _, id in ipairs(order) do
     local ev = by_id[id]
     if ev.deleted then
       tombs[#tombs + 1] = ev
     else
       live[#live + 1] = ev
-      self.loc[id] = { cal = cal, year = year }
+      self.loc[id] = where
     end
   end
   self.files[cal][year], self.tombs[cal][year], self.raw[cal][year] = live, tombs, raw
 end
 
 --- Load a year file (cached). Returns: events list | nil, error message
-function Store:load_year(cal, year, nowait)
+--- keep(raw): optional; when it returns false for a not-yet-loaded file, return {} without decoding or caching it.
+function Store:load_year(cal, year, nowait, keep)
   self.files[cal] = self.files[cal] or {}
   local cached = self.files[cal][year]
   if cached then
@@ -273,6 +277,9 @@ function Store:load_year(cal, year, nowait)
   end
   local path = self:path(cal, year)
   local raw = read_file(path, nowait)
+  if raw and keep and not keep(raw) then
+    return {}
+  end
   local all = {}
   if raw then
     local err
@@ -300,11 +307,12 @@ function Store:recurring_events()
 end
 
 --- For search: all year files of all calendars + recurring masters. Returns: events, errors
-function Store:all_events()
+--- keep(raw): optional; year files not yet loaded whose raw text it rejects are skipped (see load_year)
+function Store:all_events(keep)
   local out, errs = self:recurring_events()
   for _, cal in ipairs(self:calendars()) do
     for _, y in ipairs(self:years(cal)) do
-      local list, err = self:load_year(cal, y)
+      local list, err = self:load_year(cal, y, nil, keep)
       if list then
         vim.list_extend(out, list)
       else

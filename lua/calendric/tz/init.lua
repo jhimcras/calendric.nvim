@@ -155,13 +155,15 @@ function M.convert(stamp, from, to)
   return M.format_stamp((M.to_local(to, utc)))
 end
 
+local STAMP_KEYS = { "start", "end" }
+
 --- Normalize start/end written with an offset (`Z`, `+09:00`) to the wall clock of (ev.tz or UTC).
 --- If ev.tz cannot be resolved, keep the written wall clock with the offset stripped and return ev, err
 function M.normalize_event(ev)
   local zone = ev.tz or "UTC"
   local err
-  for _, k in ipairs({ "start", "end" }) do
-    if ev[k] then
+  for _, k in ipairs(STAMP_KEYS) do
+    if type(ev[k]) == "string" and #ev[k] > 10 then -- a date-only "YYYY-MM-DD" has no offset (skip parsing for fast bulk loads)
       local wall, off = M.parse_stamp(ev[k])
       if wall and off then
         local z, zerr = M.get(zone)

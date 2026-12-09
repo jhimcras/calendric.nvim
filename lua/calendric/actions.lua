@@ -1083,11 +1083,16 @@ function M.calendars()
 end
 
 -- Move the cursor to the date and show it (a weekend date with weekends hidden switches to the day view)
-local function goto_jdn(s, j)
+local function goto_jdn(s, j, redraw)
   if require("calendric.cursor").goto_date(s.cursor, j, cursor_opts(s)) == "day" then
     M.view_day()
   end
-  require("calendric.render").refresh(s)
+  local render = require("calendric.render")
+  if redraw then
+    render.draw(s) -- redraw even when the date is already on screen (e.g. a new search highlight)
+  else
+    render.refresh(s)
+  end
 end
 
 --- Go to the given date (:Calendric goto {expr})
@@ -1200,7 +1205,8 @@ function M.view(name)
 end
 
 -- ===== Search =====
-local function search_step(s, dir)
+-- redraw: draw the view even if the cursor does not move or nothing matches
+local function search_step(s, dir, redraw)
   if not s.search then
     return vim.notify("calendric: no previous search")
   end
@@ -1208,9 +1214,12 @@ local function search_step(s, dir)
   local matches = search.find(s.store, s.model, s.search.pattern)
   local j = search.step(s.model, matches, require("calendric.cursor").jdn(s.cursor), dir)
   if not j then
+    if redraw then
+      require("calendric.render").draw(s)
+    end
     return vim.notify("calendric: pattern not found: " .. s.search.pattern)
   end
-  goto_jdn(s, j)
+  goto_jdn(s, j, redraw)
 end
 
 -- Start a search: store the pattern (highlight on), then go to the first match
@@ -1219,8 +1228,7 @@ local function start_search(s, pattern, dir)
   pcall(function()
     vim.v.hlsearch = 1
   end)
-  require("calendric.render").draw(s)
-  search_step(s, dir)
+  search_step(s, dir, true) -- one draw shows the highlight at the match (no extra draw of the current month first)
 end
 
 local function searcher(dir)

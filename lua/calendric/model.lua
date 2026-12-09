@@ -272,9 +272,14 @@ function Model:_invalidate(s, e)
   if next(self.cache) == nil then
     return -- an empty cache (initial load) has nothing to clear
   end
+  local cache = self.cache
   for d = s - 7, e + 7 do
     for k = 0, 3 do
-      self.cache[d * 4 + k] = nil
+      local key = d * 4 + k
+      -- Only clear existing keys: assigning nil to a missing key creates a dead hash slot in LuaJIT and bloats the table (slow bulk loads)
+      if cache[key] ~= nil then
+        cache[key] = nil
+      end
     end
   end
 end

@@ -59,6 +59,8 @@ T["truncation: .. when exceeding the width"] = function()
   eq(layout.fit("abc", 6), "abc   ")
   eq(layout.fit("abcdef", 6), "abcdef")
   eq(layout.fit("abcdefg", 6), "abcd..")
+  eq(layout.fit("abc", 2), "ab") -- 2 cells or less: no ..
+  eq(layout.fit("abc", 1), "a")
 end
 
 T["truncation: Hangul 2-cell width and padding at the boundary"] = function()

@@ -81,24 +81,29 @@ function M.fit(s, w)
   if hit then
     return hit
   end
-  s = M.expand_tabs(s)
-  local width = dw(s)
   local res
-  if width <= w then
-    res = s .. string.rep(" ", w - width)
-  else
+  if not s:find("[^ -~]") then -- printable ASCII only: width = byte length (skips per-character width calls on cold renders)
     local keep = w > 2 and w - 2 or w
-    local out, used = {}, 0
-    for _, ch in ipairs(vim.fn.split(s, "\\zs")) do
-      local cwid = dw(ch)
-      if used + cwid > keep then
-        break
+    res = #s <= w and (s .. string.rep(" ", w - #s)) or (s:sub(1, keep) .. (w > 2 and ".." or ""))
+  else
+    s = M.expand_tabs(s)
+    local width = dw(s)
+    if width <= w then
+      res = s .. string.rep(" ", w - width)
+    else
+      local keep = w > 2 and w - 2 or w
+      local out, used = {}, 0
+      for _, ch in ipairs(vim.fn.split(s, "\\zs")) do
+        local cwid = dw(ch)
+        if used + cwid > keep then
+          break
+        end
+        out[#out + 1] = ch
+        used = used + cwid
       end
-      out[#out + 1] = ch
-      used = used + cwid
+      local suffix = w > 2 and ".." or ""
+      res = table.concat(out) .. suffix .. string.rep(" ", w - used - #suffix)
     end
-    local suffix = w > 2 and ".." or ""
-    res = table.concat(out) .. suffix .. string.rep(" ", w - used - #suffix)
   end
   if cache_n >= 5000 then
     cache, cache_n = {}, 0

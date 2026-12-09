@@ -74,7 +74,15 @@ end
 --- Returns matches (list of ev), match, errors
 function M.find(store, model, pattern)
   local match = M.compile(pattern)
-  local all, errs = store:all_events()
+  -- A plain ASCII word pattern matches a decoded string only if it also matches the raw JSON text (these characters are
+  -- never escaped, unless as \uXXXX), so year files without a hit need not be decoded (fast first search over many years)
+  local keep
+  if pattern:find("^[A-Za-z0-9 _-]+$") then
+    keep = function(raw)
+      return raw:find("\\u", 1, true) ~= nil or match(raw)
+    end
+  end
+  local all, errs = store:all_events(keep)
   local out = {}
   for _, ev in ipairs(all) do
     if store:is_visible(ev.calendar) and M.matches(match, ev) then

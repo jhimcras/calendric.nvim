@@ -216,6 +216,30 @@ T["delete"] = function()
   eq((store:remove(ev.id)), nil)
 end
 
+T["id locations: a cold load of every year file, then an external rewrite drops only that file's ids"] = function()
+  local dir = H.tmpdir()
+  local function file(year, events)
+    H.write(dir .. "/default/" .. year .. ".json", vim.json.encode({ version = 1, year = year, events = events }))
+  end
+  file(2025, { { id = "A", title = "a", start = "2025-03-01" } })
+  file(2026, { { id = "B", title = "b", start = "2026-03-01" }, { id = "C", title = "c", start = "2026-03-02" } })
+  local store = H.store({ dir = dir })
+  eq(ids((store:all_events())), { "A", "B", "C" })
+  eq({ store:get("A").title, store:get("B").title, store:get("C").title }, { "a", "b", "c" })
+  file(2026, { { id = "B", title = "b2", start = "2026-03-01" } })
+  eq(store:refresh("default", 2026), true)
+  eq(store:get("C"), nil)
+  eq(store.loc.C, nil)
+  eq({ store:get("A").title, store:get("B").title }, { "a", "b2" })
+  -- Moving B to another year changes only B's location
+  local b = store:get("B")
+  b.start = "2025-05-01"
+  assert(store:update(b))
+  eq({ store.loc.A.year, store.loc.B.year }, { 2025, 2025 })
+  eq(ids(store:load_year("default", 2025)), { "A", "B" })
+  eq(#store:load_year("default", 2026), 0)
+end
+
 T["reading offset notation: interpreted as UTC without tz"] = function()
   local store, dir = H.store()
   H.write(

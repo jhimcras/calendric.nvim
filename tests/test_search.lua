@@ -66,6 +66,27 @@ T["find: excludes hidden calendars"] = function()
   eq(#search.find(store, model.new(), "회의"), 0)
 end
 
+T["find: a plain word pattern skips unread year files without a hit (\\u escapes and loaded files still searched)"] = function()
+  local dir = H.tmpdir()
+  local function file(year, body)
+    H.write(dir .. "/default/" .. year .. ".json", '{"version":1,"year":' .. year .. ',"events":[' .. body .. "]}")
+  end
+  file(2024, '{"id":"A","title":"Plan Review","start":"2024-03-01"}')
+  file(2025, '{"id":"B","title":"lunch","start":"2025-03-01"}')
+  file(2026, '{"id":"C","title":"\\u0050lan review","start":"2026-03-01"}') -- "Plan review" with an escaped P
+  local store = H.store({ dir = dir })
+  with_opts({ ic = true, sc = true }, function()
+    local ids = function(list)
+      return vim.tbl_map(function(e) return e.id end, list)
+    end
+    eq(ids(search.find(store, model.new(), "Plan review")), { "C" }) -- smartcase: case-sensitive like the event match
+    eq(ids(search.find(store, model.new(), "plan review")), { "A", "C" })
+    eq(store.files.default[2025], nil) -- no hit in the raw text: not decoded or cached
+    eq(ids(search.find(store, model.new(), "l.nch")), { "B" }) -- regex pattern: every file is read
+    eq(ids(search.find(store, model.new(), "lunch")), { "B" }) -- already loaded file
+  end)
+end
+
 T["step: n/N wrap around (off-screen years, next occurrence of recurring events)"] = function()
   local store = fill()
   local m = model.new()
