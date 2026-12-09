@@ -42,6 +42,10 @@ local function ensure_years(s, first, last)
       for _, err in ipairs(errs) do
         vim.notify("calendric: " .. err, vim.log.levels.WARN)
       end
+      if #errs > 0 then
+        s.failed = s.failed or {}
+        s.failed[y] = true
+      end
     end
   end
   s.model:expand_range(first, last) -- recurring occurrences are expanded only for months in the visible range
@@ -62,6 +66,17 @@ local function ensure_years(s, first, last)
 end
 
 M.ensure_years = ensure_years
+
+-- Years whose files failed to load are read again (and warn again) once a draw no longer shows them,
+-- so coming back to such a year warns again while redraws within it do not
+local function forget_failed(s, first, last)
+  local y1, y2 = date.to_ymd(first), date.to_ymd(last)
+  for y in pairs(s.failed or {}) do
+    if y < y1 or y > y2 then
+      s.loaded[y], s.failed[y] = nil, nil
+    end
+  end
+end
 
 local function header_h(s)
   return s.view == "month" and M.HEADER_H or 0
@@ -354,6 +369,7 @@ function M.draw(s)
   end
   s.wps = wps
   local nweeks = 3 * wps
+  forget_failed(s, s.anchor, s.anchor + 7 * nweeks)
   ensure_years(s, s.anchor, s.anchor + 7 * nweeks)
   local y, m = date.to_ymd(cj)
   local keep = top and top.jdn >= s.anchor and top.jdn < s.anchor + 7 * nweeks
@@ -415,6 +431,7 @@ function M.draw_grid(s)
   local tz = require("calendric.tz")
   local cj = cursor.jdn(s.cursor)
   local wk = date.week_start(cj, opts.week_start)
+  forget_failed(s, s.view == "week" and wk or cj, s.view == "week" and wk + 6 or cj)
   ensure_years(s, s.view == "week" and wk or cj, s.view == "week" and wk + 6 or cj)
   local zone = tz.local_zone()
   if s.panel_day ~= cj then -- scroll the detail panel to the top when the date changes
