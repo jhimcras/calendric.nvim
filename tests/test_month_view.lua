@@ -60,9 +60,9 @@ T["month view: static rendering and virtual cursor movement"] = function()
   eq(child.lua_get([[require("calendric").session.cursor.date]]), "2026-11-25")
   eq(#cursor_mark(), 1)
   local before = child.api.nvim_buf_get_lines(0, 0, -1, false)
-  child.type_keys("j", "k", "0", "$")
+  child.type_keys("k", "j", "0", "$")
   eq(child.lua_get([[require("calendric").session.cursor.date]]), "2026-11-29")
-  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), before) -- movement does not redraw
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), before) -- movement within the screen does not redraw
   -- Month movement redraws to another month
   child.type_keys("]m")
   eq(child.lua_get([[require("calendric").session.cursor.date]]), "2026-12-29")
@@ -579,21 +579,22 @@ T["resize: line widths match after redraw, cursor date kept, column count switch
   child.stop()
 end
 
-T["virtual scroll: moving the anchor never moves topline back (smooth-scrolling GUIs would animate it)"] = function()
+T["virtual scroll: j/k never change topline, past the screen edge the buffer is redrawn instead (smooth-scrolling GUIs would animate it)"] = function()
   start_child(H.tmpdir())
   local function state()
     return child.lua_get([[{ require("calendric").session.anchor, vim.fn.line("w0") }]])
   end
-  for _, dir in ipairs({ { key = "j", sign = 1 }, { key = "k", sign = -1 } }) do
+  for _, key in ipairs({ "j", "k" }) do
     local moves = 0
     local prev = state()
     for _ = 1, 30 do
-      child.type_keys(dir.key)
+      child.type_keys(key)
       local cur = state()
       if cur[1] ~= prev[1] then
         moves = moves + 1
       end
-      eq((cur[2] - prev[2]) * dir.sign >= 0, true) -- topline only follows the cursor (or stays)
+      eq(cur[2], prev[2])
+      eq(viewport_has_cursor(), true)
       prev = cur
     end
     eq(moves > 1, true)

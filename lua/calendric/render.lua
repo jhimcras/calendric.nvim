@@ -92,9 +92,9 @@ local function topline(s)
   return vim.fn.getwininfo(s.win)[1].topline - 1 + header_h(s)
 end
 
--- Week containing the current viewport top, and the offset from its date line
-local function top_week(s)
-  local top = topline(s)
+-- Week containing the current viewport top (or buffer line row), and the offset from its date line
+local function top_week(s, row)
+  local top = row or topline(s)
   for i = #s.weeks, 1, -1 do
     if s.weeks[i].row <= top then
       return { jdn = s.weeks[i].jdn, off = top - s.weeks[i].base }
@@ -375,7 +375,9 @@ end
 
 --- Full redraw (text + highlight extmarks), then update the virtual cursor.
 --- Keeps the viewport's top week; on the first draw, or if the top week is not in the new buffer, puts the first week of the cursor's month at the top.
-function M.draw(s)
+--- Month view: the top week goes on buffer line `at` (logical top), by default its current line (the current top line if it was not in
+--- the buffer), so the redraw needs no topline change.
+function M.draw(s, at)
   if s.view ~= "month" then
     return M.draw_grid(s)
   end
@@ -428,8 +430,10 @@ function M.draw(s)
     return weeks[(jdn - anchor) / 7 + 1]
   end
   local w = week_at(r.weeks, s.anchor, top_jdn) or week_at(r.weeks, s.anchor, cwk)
+  local off = keep and top.off or 0
   local old = keep and s.weeks and week_at(s.weeks, old_anchor, top.jdn)
-  local pad = old and old.base - w.base -- the kept top week stays on its buffer line
+  local row = at or (old and old.base + off) or (s.weeks and topline(s))
+  local pad = row and row - (w.base + off)
   local pad0 = PAD_SCREENS * vim.api.nvim_win_get_height(s.win)
   if not pad or pad < 0 or pad > 2 * pad0 then
     pad = pad0
@@ -444,7 +448,7 @@ function M.draw(s)
   s.locate = function(j)
     return r.pos[j]
   end
-  set_topline(s, w.base + pad + (keep and top.off or 0)) -- w is from the unpadded r.weeks
+  set_topline(s, w.base + pad + off) -- w is from the unpadded r.weeks
   M.place_cursor(s)
 end
 
@@ -608,6 +612,18 @@ function M.refresh(s)
   end
   local j = cursor.jdn(s.cursor)
   local idx = (date.week_start(j, require("calendric.config").options.week_start) - s.anchor) / 7
+  -- Cursor date line off screen (or inside 'scrolloff' at the bottom): bring its week fully into view by redrawing the
+  -- buffer under an unchanged topline instead of letting Neovim scroll, which smooth-scrolling GUIs would animate
+  local w = s.pos[j] and s.weeks[idx + 1]
+  if w then
+    local top, vh = topline(s), view_height(s)
+    local so = vim.api.nvim_get_option_value("scrolloff", { win = s.win })
+    local row = w.base < top and w.base or w.base > top + vh - 1 - so and math.min(w.base, w.base + w.height - vh) or nil
+    if row then
+      s.top = top_week(s, row)
+      return M.draw(s, top)
+    end
+  end
   if s.pos[j] and idx >= s.wps and idx < 2 * s.wps then
     M.place_cursor(s)
   else
