@@ -277,6 +277,19 @@ T["month view: time-overlapping events are split horizontally on one line"] = fu
   assert(text:find(" 10:00 다", 1, true))
 end
 
+T["month view: +N counts each event of a hidden time-overlap group"] = function()
+  local r = build({
+    ev("a", "종일1", "2026-11-10"),
+    ev("b", "종일2", "2026-11-10"),
+    ev("1", "가", "2026-11-10T10:00", "2026-11-10T11:00", { all_day = false }),
+    ev("2", "나", "2026-11-10T10:00", "2026-11-10T11:00", { all_day = false }),
+    ev("3", "다", "2026-11-10T10:00", "2026-11-10T11:00", { all_day = false }),
+  }, { cell_height = 3 })
+  local text = table.concat(r.lines, "\n")
+  eq(text:find("+4", 1, true) ~= nil, true)
+  eq(text:find("+2", 1, true), nil)
+end
+
 T["month view: many overlapping events don't exceed the cell width even when split widths are below 3"] = function()
   -- 120 columns, cell width 16: 6 events give pieces of width 2. Compare with 7 and 17 events (width 1 and 0 pieces) and 5
   for _, n in ipairs({ 5, 6, 7, 17 }) do

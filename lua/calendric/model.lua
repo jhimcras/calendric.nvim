@@ -529,7 +529,7 @@ function M.clip(w, avail)
   for _, it in ipairs(w.items) do
     if it.lane > avail or hidden[it] then
       for c = it.c1, it.c2 do
-        more[c] = (more[c] or 0) + 1
+        more[c] = (more[c] or 0) + (it.parts and #it.parts or 1)
       end
     else
       shown[#shown + 1] = it
