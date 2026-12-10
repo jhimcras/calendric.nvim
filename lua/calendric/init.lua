@@ -186,6 +186,9 @@ function M.open(opts)
     buffer = buf,
     callback = function()
       require("calendric.render").detach(s)
+      if M.session == s then
+        M.session = nil
+      end
     end,
   })
   -- :edit clears the nofile buffer contents, so redraw

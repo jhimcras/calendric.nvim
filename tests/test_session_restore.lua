@@ -70,4 +70,22 @@ T["session restore with an invalid saved date is ignored without error"] = funct
   end
 end
 
+T["subcommands after the calendar buffer is wiped reopen the calendar"] = function()
+  local dir = H.tmpdir()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("Calendric")
+    vim.cmd("enew")
+  ]], dir))
+  eq(child.lua_get("require('calendric').session == nil"), true)
+  child.lua([[vim.cmd("Calendric goto 2026-12-25")]])
+  eq(cur(), "2026-12-25")
+  eq(child.lua_get("vim.api.nvim_buf_is_valid(require('calendric').session.buf)"), true)
+  child.lua([[vim.cmd("enew")]])
+  child.lua([[vim.cmd("Calendric view week")]])
+  eq(child.lua_get("require('calendric').session.view"), "week")
+  child.stop()
+end
+
 return T
