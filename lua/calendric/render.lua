@@ -35,7 +35,9 @@ local function ensure_years(s, first, last)
       waiting = true
     elseif not s.loaded[y] then
       s.loaded[y] = true
-      local events, errs = s.store:events_for_year(y, true)
+      local events, errs = s.store:events_for_year(y, true, function(ev)
+        return s.model:span(ev)
+      end)
       for _, ev in ipairs(events) do
         -- Spans from the previous year's file come again with this year: re-adding them would rescan every day they cover
         if s.model.events[ev.id] ~= ev then
@@ -664,14 +666,6 @@ end
 
 --- Refill the model with a file the store reloaded after an external change (year = year | "recurring" | nil for the whole calendar)
 function M.reload(s, cal, year)
-  local years = {}
-  if type(year) == "number" then
-    years[year] = true
-  elseif not year then
-    for y in pairs(s.loaded) do
-      years[y], years[y - 1] = true, true
-    end
-  end
   local stale = {}
   local function collect(list, rec)
     for id, ev in pairs(list) do
@@ -685,9 +679,19 @@ function M.reload(s, cal, year)
   for _, id in ipairs(stale) do
     s.model:remove(id)
   end
-  for y in pairs(years) do
-    for _, ev in ipairs(s.store:load_year(cal, y) or {}) do
+  if type(year) == "number" then
+    for _, ev in ipairs(s.store:load_year(cal, year) or {}) do
       s.model:add(ev)
+    end
+  elseif not year then -- the same events the loaded years were drawn from (earlier files, next year's file)
+    for y in pairs(s.loaded) do
+      for _, ev in ipairs((s.store:events_for_year(y, nil, function(e)
+        return s.model:span(e)
+      end))) do
+        if ev.calendar == cal and s.model.events[ev.id] ~= ev then
+          s.model:add(ev)
+        end
+      end
     end
   end
   if not year or year == "recurring" then

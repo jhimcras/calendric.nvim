@@ -326,7 +326,7 @@ function Store:_set_file(cal, year, raw, all, merge, bad)
 end
 
 --- Load a year file (cached). Returns: events list | nil, error message
---- keep(raw): optional; when it returns false for a not-yet-loaded file, return {} without decoding or caching it.
+--- keep(raw): optional; when it returns false for a not-yet-loaded file, or the file is missing, return {} without decoding or caching it.
 function Store:load_year(cal, year, nowait, keep)
   self.files[cal] = self.files[cal] or {}
   local cached = self.files[cal][year]
@@ -335,7 +335,7 @@ function Store:load_year(cal, year, nowait, keep)
   end
   local path = self:path(cal, year)
   local raw = read_file(path, nowait)
-  if raw and keep and not keep(raw) then
+  if keep and not (raw and keep(raw)) then
     return {}
   end
   local all, bad = {}, nil
@@ -396,11 +396,43 @@ function Store:is_locked(year)
   return false
 end
 
---- Events of all calendars needed to show year Y: the Y file + (events in the Y-1 file whose end reaches into Y).
+--- Events of all calendars needed to show year Y: the Y file + events of earlier files whose end reaches into Y
+--- + events of the Y+1 file that start in Y. span(ev) -> start JDN, end JDN: optional, the display dates (Model:span);
+--- without it the stored dates decide. Files older than Y-1 and the Y+1 file are only decoded when their raw text
+--- can hold such an event, and their errors are left to the views of their own years.
 --- nowait=true: read without waiting even if a lock is held.
 --- Returns: events, errors (list of strings)
-function Store:events_for_year(year, nowait)
+function Store:events_for_year(year, nowait, span)
   local out, errs = {}, {}
+  local function reaches(ev) -- shown on or after Jan 1 of Y
+    local e = ev["end"] or ev.start
+    if tonumber(e:sub(1, 4)) >= year then
+      return true
+    end
+    if not span then
+      return false
+    end
+    local _, ej = span(ev)
+    return ej ~= nil and date.to_ymd(ej) >= year
+  end
+  local function long(raw) -- an end that a time zone shift can carry into Y (plain find: ~3x faster than gmatch)
+    local i = 1
+    while true do
+      local _, j = raw:find('"end"', i, true)
+      if not j then
+        return false
+      end
+      local y = raw:match('^%s*:%s*"(%d%d%d%d)', j + 1)
+      if y and tonumber(y) >= year - 1 then
+        return true
+      end
+      i = j + 1
+    end
+  end
+  local jan1 = string.format('"start"%%s*:%%s*"%04d%%-01%%-01T', year + 1)
+  local function early(raw) -- a timed start on Jan 1 of Y+1 that a time zone shift can carry into Y
+    return raw:find(jan1) ~= nil
+  end
   for _, cal in ipairs(self:calendars()) do
     local cur, err = self:load_year(cal, year, nowait)
     if cur then
@@ -411,13 +443,30 @@ function Store:events_for_year(year, nowait)
     local prev, perr = self:load_year(cal, year - 1, nowait)
     if prev then
       for _, ev in ipairs(prev) do
-        local e = ev["end"] or ev.start
-        if tonumber(e:sub(1, 4)) >= year then
+        if reaches(ev) then
           out[#out + 1] = ev
         end
       end
     else
       errs[#errs + 1] = perr
+    end
+    for _, y in ipairs(self:years(cal)) do
+      if y >= year - 1 then
+        break
+      end
+      for _, ev in ipairs(self:load_year(cal, y, nowait, long) or {}) do
+        if reaches(ev) then
+          out[#out + 1] = ev
+        end
+      end
+    end
+    if span then
+      for _, ev in ipairs(self:load_year(cal, year + 1, nowait, early) or {}) do
+        local sj = span(ev)
+        if sj and date.to_ymd(sj) <= year then
+          out[#out + 1] = ev
+        end
+      end
     end
   end
   return out, errs
