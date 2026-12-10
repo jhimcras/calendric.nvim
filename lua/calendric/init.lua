@@ -211,7 +211,7 @@ local function decode_state(raw)
     return nil
   end
   local date = require("calendric.date")
-  if not (st.view == "month" or st.view == "week" or st.view == "day") or type(st.date) ~= "string" or not pcall(date.parse_iso, st.date) then
+  if not (st.view == "month" or st.view == "week" or st.view == "day") or type(st.date) ~= "string" or not date.parse_iso(st.date) then
     return nil
   end
   return { view = st.view, date = st.date, slot = type(st.slot) == "number" and st.slot or nil }

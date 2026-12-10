@@ -52,4 +52,22 @@ T["opening on a weekend today with hidden weekends snaps the cursor to Monday"] 
   child.stop()
 end
 
+T["session restore with an invalid saved date is ignored without error"] = function()
+  for _, d in ipairs({ "garbage", "2026-02-30", "" }) do
+    local dir = H.tmpdir()
+    child.restart({ "-u", "tests/minimal_init.lua" })
+    child.lua(string.format([[
+      local date = require("calendric.date")
+      date.today = function() return date.ymd(2026, 12, 14) end
+      require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+      vim.cmd("only")
+      vim.cmd("file calendric://month")
+      vim.g.Calendric_state = vim.json.encode({ view = "month", date = %q })
+      require("calendric").restore_session()
+    ]], dir, d))
+    eq(cur(), "2026-12-14")
+    child.stop()
+  end
+end
+
 return T
