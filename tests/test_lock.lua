@@ -133,4 +133,15 @@ T["reads wait briefly until the lock is released"] = function()
   p:wait()
 end
 
+T["reads give up waiting on a held lock after 500ms by default"] = function()
+  local path = H.tmpdir() .. "/2026.json"
+  local h = assert(lock.acquire(path))
+  local t0 = uv.hrtime()
+  lock.wait_free(path)
+  local ms = (uv.hrtime() - t0) / 1e6
+  assert(ms >= 450 and ms < 600, ms)
+  assert(uv.fs_stat(path .. ".lock"))
+  lock.release({ h })
+end
+
 return T

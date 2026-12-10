@@ -89,7 +89,7 @@ end
 
 --- Wait briefly until the lock is released (for reads, up to timeout_ms). Proceed anyway if it is not released in time
 function M.wait_free(path, opts)
-  opts = vim.tbl_extend("keep", opts or {}, M.defaults, { timeout_ms = 500 })
+  opts = vim.tbl_extend("keep", opts or {}, { timeout_ms = 500 }, M.defaults)
   local lockpath = path .. ".lock"
   local deadline = uv.hrtime() + opts.timeout_ms * 1e6
   while uv.fs_stat(lockpath) and uv.hrtime() < deadline do
