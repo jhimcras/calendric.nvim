@@ -99,6 +99,20 @@ T["detects calendar directory addition/removal"] = function()
   w:stop()
 end
 
+T["hidden directories are not watched as calendars"] = function()
+  local store, dir, calls, w = setup()
+  vim.fn.mkdir(dir .. "/.git", "p")
+  vim.fn.mkdir(dir .. "/work", "p")
+  assert(wait(function() return #calls > 0 end))
+  settle()
+  eq(w.handles[".git"], nil)
+  eq(w.handles.work ~= nil, true)
+  for _, c in ipairs(calls) do
+    eq(c[1] ~= ".git", true)
+  end
+  w:stop()
+end
+
 T["a calendar directory restored after removal is reloaded from disk"] = function()
   local store, dir, calls, w = setup()
   local backup = dir .. "/../backup-" .. vim.fn.fnamemodify(dir, ":t")

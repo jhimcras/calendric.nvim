@@ -152,7 +152,7 @@ function M.parse(lines)
     end
     f.exdate = #list > 0 and list or nil
   end
-  if f.calendar and not f.calendar:match("^[%w_%-]+$") then
+  if f.calendar and not require("calendric.storage.json").valid_calendar(f.calendar) then
     return nil, "invalid calendar: " .. f.calendar
   end
   if kv.tags then

@@ -163,6 +163,12 @@ function M.new_id()
   return table.concat(out)
 end
 
+--- Calendar name usable as a directory name under the root: rejects empty, "/", "\\", "..",
+--- a leading "." (hidden directories such as .git), NUL and other control characters
+function M.valid_calendar(name)
+  return type(name) == "string" and name ~= "" and not name:find("[/\\%c]") and not name:find("..", 1, true) and name:sub(1, 1) ~= "."
+end
+
 --- opts: dir (root), calendars (§6.7 settings), default_calendar
 function M.new(opts)
   return setmetatable({
@@ -190,7 +196,7 @@ function Store:_stamp(t)
   return os.date("!%Y-%m-%dT%H:%M:%SZ", t or self.clock())
 end
 
---- Calendar names: subdirectories of the root + names in the settings
+--- Calendar names: subdirectories of the root with a valid name (hidden ones skipped) + names in the settings
 function Store:calendars()
   local set = {}
   for name in pairs(self.cfg) do
@@ -202,7 +208,7 @@ function Store:calendars()
     if not name then
       break
     end
-    if typ == "directory" then
+    if typ == "directory" and M.valid_calendar(name) then
       set[name] = true
     end
   end

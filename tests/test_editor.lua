@@ -23,6 +23,20 @@ T["round trip: timed event (with/without end time)"] = function()
   eq(editor.serialize(pt)[4], "time:  13:00")
 end
 
+T["round trip: calendar names with non-ASCII, spaces, dots"] = function()
+  for _, cal in ipairs({ "개인", "my cal", "work.old" }) do
+    local ev = H.event({ start = "2026-11-02", calendar = cal })
+    eq(roundtrip(ev), ev)
+  end
+end
+
+T["calendar names that are unsafe as paths are rejected"] = function()
+  for _, cal in ipairs({ "a/b", "a\\b", "..", "a..b", ".git", "a\1b", "a\0b" }) do
+    local f, err = editor.parse({ "title: a", "start: 2026-11-02", "calendar: " .. cal })
+    eq({ f, err }, { nil, "invalid calendar: " .. cal })
+  end
+end
+
 T["all-day/timed distinction and tz"] = function()
   local f = assert(editor.parse({ "title: a", "start: 2026-11-02", "time: 9:05" }))
   eq({ f.all_day, f.start }, { false, "2026-11-02T09:05" })

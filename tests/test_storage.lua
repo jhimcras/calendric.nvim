@@ -116,6 +116,15 @@ T["calendar directories are detected automatically"] = function()
   eq(store:info("configured").title, "설정만")
 end
 
+T["hidden directories are not detected as calendars; configured names are kept"] = function()
+  local store, dir = H.store({ calendars = { configured = { name = "설정만" } } })
+  vim.fn.mkdir(dir .. "/.git", "p")
+  vim.fn.mkdir(dir .. "/.stfolder", "p")
+  vim.fn.mkdir(dir .. "/개인", "p")
+  vim.fn.mkdir(dir .. "/work.old", "p")
+  eq(store:calendars(), { "configured", "work.old", "개인" })
+end
+
 T["moving between calendars"] = function()
   local store, dir = H.store()
   local ev = H.event({ start = "2026-11-02" })
