@@ -56,9 +56,14 @@ function M.checkbox(ev)
   return ev.done == nil and "" or ev.done and "☒ " or "☐ "
 end
 
+--- Title as one line: an externally written title may contain line breaks, which a buffer line cannot hold
+function M.oneline(title)
+  return (title:gsub("[\r\n]+", " "))
+end
+
 --- Event title shown in calendar cells: checkbox, recurrence mark, title
 function M.title(ev)
-  return M.checkbox(ev) .. (ev.rrule and "↻" or "") .. ev.title
+  return M.checkbox(ev) .. (ev.rrule and "↻" or "") .. M.oneline(ev.title)
 end
 
 local dw = vim.fn.strdisplaywidth

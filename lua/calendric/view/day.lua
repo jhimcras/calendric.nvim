@@ -18,7 +18,7 @@ end
 function M.detail(s_model, store, ev, opts)
   local info = s_model.info[ev.id]
   local cb = layout.checkbox(ev)
-  local lines = { (cb ~= "" and cb .. " " or "") .. ev.title .. (ev.rrule and " ↻" or "") }
+  local lines = { (cb ~= "" and cb .. " " or "") .. layout.oneline(ev.title) .. (ev.rrule and " ↻" or "") }
   local zone = opts.local_tz
   if info.time then
     local t1, t2 = hhmm_of(info.ds), hhmm_of(info.de)
@@ -103,7 +103,7 @@ function M.panel_lines(model, list, w)
       end
       local info, first = model.info[ev.id], #lines + 1
       local cb = layout.checkbox(ev)
-      add((info.time and (info.time .. " ") or "") .. (cb ~= "" and cb .. " " or "") .. ev.title)
+      add((info.time and (info.time .. " ") or "") .. (cb ~= "" and cb .. " " or "") .. layout.oneline(ev.title))
       for k = first, #lines do
         titles[k] = ev
       end

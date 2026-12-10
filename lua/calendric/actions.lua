@@ -1,5 +1,6 @@
 -- Functions targeted by keymaps. They operate on the current session (require("calendric").session).
 local date = require("calendric.date")
+local oneline = require("calendric.view.layout").oneline
 
 local M = {}
 
@@ -299,7 +300,7 @@ local function none_before(m, d, with_ex)
 end
 
 local function choose_scope(s, occ, cb)
-  vim.ui.select(SCOPES, { prompt = "Recurring event: " .. occ.title }, function(_, i)
+  vim.ui.select(SCOPES, { prompt = "Recurring event: " .. oneline(occ.title) }, function(_, i)
     if not i then
       return
     end
@@ -480,7 +481,7 @@ local function pick_event(s, cb, filter, none)
   end
   local labels = {}
   for k, e in ipairs(list) do
-    labels[k] = e.title
+    labels[k] = oneline(e.title)
   end
   require("calendric.editor").pick_item(list, labels, "Select event", function(ev)
     if ev then
@@ -501,7 +502,7 @@ local function cycle_event(dir)
     end
     local i = ((s.cursor.event_idx or (dir > 0 and 0 or 1)) - 1 + dir) % #list + 1
     s.cursor.event_idx = i
-    vim.api.nvim_echo({ { string.format("[%d/%d] %s", i, #list, list[i].title) } }, false, {})
+    vim.api.nvim_echo({ { string.format("[%d/%d] %s", i, #list, oneline(list[i].title)) } }, false, {})
     require("calendric.render").refresh(s)
   end
 end
@@ -737,7 +738,7 @@ end
 local function pick_deletable(s, list, cb)
   local labels = {}
   for i, ev in ipairs(list) do
-    labels[i] = s.model.info[ev.id].ds:gsub("T", " ") .. " " .. (ev.rrule and "↻" or "") .. ev.title
+    labels[i] = s.model.info[ev.id].ds:gsub("T", " ") .. " " .. (ev.rrule and "↻" or "") .. oneline(ev.title)
   end
   require("calendric.editor").pick_items(list, labels, "Delete (<Space>: mark)", cb, s.win)
 end
@@ -1147,7 +1148,7 @@ function M.delete()
     if not require("calendric.config").options.confirm_delete then
       return do_delete()
     end
-    require("calendric.editor").confirm("Delete", "Delete '" .. ev.title .. "'?", function(yes)
+    require("calendric.editor").confirm("Delete", "Delete '" .. oneline(ev.title) .. "'?", function(yes)
       if yes then
         do_delete()
       end
@@ -1465,7 +1466,7 @@ function M.search_quickfix(pattern)
     if j then -- a recurring event with no occurrence has no date to list
       local _, _, time = s.model:span(ev) -- start time in the display time zone, like the date
       items[#items + 1] = {
-        text = string.format("%s %s%s%s", date.format(j), time or "", ev.rrule and "↻" or "", ev.title),
+        text = string.format("%s %s%s%s", date.format(j), time or "", ev.rrule and "↻" or "", oneline(ev.title)),
         user_data = { id = ev.id, date = date.format(j), calendar = ev.calendar },
       }
     end

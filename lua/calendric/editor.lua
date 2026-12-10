@@ -198,7 +198,7 @@ function M.serialize(ev, zone)
   local sd = ev.start:sub(1, 10)
   local ed = (ev["end"] or ev.start):sub(1, 10)
   local lines = {
-    "title: " .. (ev.title or ""),
+    "title: " .. require("calendric.view.layout").oneline(ev.title or ""),
     "start: " .. sd,
     "end:   " .. ed,
   }
