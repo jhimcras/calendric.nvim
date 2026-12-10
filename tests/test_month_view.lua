@@ -23,7 +23,7 @@ T["month view: static rendering and virtual cursor movement"] = function()
     vim.cmd("only")
     vim.cmd("Calendric")
   ]], dir))
-  local lines = child.api.nvim_buf_get_lines(0, 0, -1, false)
+  local lines = child.api.nvim_buf_get_lines(0, child.lua_get([[require("calendric").session.pad]]), -1, false) -- below the blank padding
   local width = child.api.nvim_win_get_width(0)
   -- Every line's display width equals the window width
   for _, l in ipairs(lines) do
@@ -558,7 +558,7 @@ T["resize: line widths match after redraw, cursor date kept, column count switch
   start_child(H.tmpdir())
   local function check_width()
     local width = child.api.nvim_win_get_width(0)
-    for _, l in ipairs(child.api.nvim_buf_get_lines(0, 0, -1, false)) do
+    for _, l in ipairs(child.api.nvim_buf_get_lines(0, child.lua_get([[require("calendric").session.pad]]), -1, false)) do
       eq(child.fn.strdisplaywidth(l), width)
     end
   end
@@ -576,6 +576,36 @@ T["resize: line widths match after redraw, cursor date kept, column count switch
   check_width()
   eq(viewport_has_cursor(), true)
   eq(child.lua_get([[require("calendric").session.wps]]) > 4, true) -- auto: 5+ weeks on one screen
+  child.stop()
+end
+
+T["virtual scroll: moving the anchor never moves topline back (smooth-scrolling GUIs would animate it)"] = function()
+  start_child(H.tmpdir())
+  local function state()
+    return child.lua_get([[{ require("calendric").session.anchor, vim.fn.line("w0") }]])
+  end
+  for _, dir in ipairs({ { key = "j", sign = 1 }, { key = "k", sign = -1 } }) do
+    local moves = 0
+    local prev = state()
+    for _ = 1, 30 do
+      child.type_keys(dir.key)
+      local cur = state()
+      if cur[1] ~= prev[1] then
+        moves = moves + 1
+      end
+      eq((cur[2] - prev[2]) * dir.sign >= 0, true) -- topline only follows the cursor (or stays)
+      prev = cur
+    end
+    eq(moves > 1, true)
+  end
+  -- A native jump into the blank padding above the first week goes back to the weeks and the virtual cursor
+  local date0 = cursor_date()
+  child.type_keys(":1<CR>")
+  child.lua("vim.wait(50, function() return false end)")
+  local pad = child.lua_get([[require("calendric").session.pad]])
+  eq(child.fn.line("w0") > pad, true)
+  eq(child.fn.line(".") > pad, true)
+  eq(cursor_date(), date0)
   child.stop()
 end
 
@@ -687,7 +717,7 @@ T["with set number, line width equals the body width (window width - textoff) so
   local function check()
     local info = child.fn.getwininfo(child.api.nvim_get_current_win())[1]
     local tw = info.width - info.textoff
-    for _, l in ipairs(child.api.nvim_buf_get_lines(0, 0, -1, false)) do
+    for _, l in ipairs(child.api.nvim_buf_get_lines(0, child.lua_get([[require("calendric").session.pad]]), -1, false)) do
       eq(child.fn.strdisplaywidth(l), tw)
     end
     return tw

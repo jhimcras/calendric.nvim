@@ -799,7 +799,8 @@ T["detail panel: off by default; zp turns it on with cursor-date details in mont
   -- Month view: no panel by default
   eq(S("view"), "month")
   assert(not text():find("상세", 1, true))
-  eq(child.fn.strdisplaywidth(child.api.nvim_buf_get_lines(0, 0, 1, false)[1]), 120)
+  local pad = child.lua_get([[require("calendric").session.pad]]) -- the first week's top border, below the blank padding
+  eq(child.fn.strdisplaywidth(child.api.nvim_buf_get_lines(0, pad, pad + 1, false)[1]), 120)
   child.type_keys("zp")
   local sc = screen()
   assert(sc[2]:find("│ 상세", 1, true)) -- panel column title on the weekday header line

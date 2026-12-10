@@ -113,8 +113,9 @@ end
 local function set_topline(s, row)
   local hh = header_h(s)
   local max = math.max(0, vim.api.nvim_buf_line_count(s.buf) - vim.api.nvim_win_get_height(s.win))
+  local min = s.view == "month" and s.pad or 0 -- never show the blank padding above the first week
   vim.api.nvim_win_call(s.win, function()
-    vim.fn.winrestview({ topline = math.min(math.max(row - hh, 0), max) + 1 })
+    vim.fn.winrestview({ topline = math.min(math.max(row - hh, min), max) + 1 })
   end)
   remember_top(s)
   M.update_header(s)
@@ -343,6 +344,35 @@ function M.update_header(s)
   end
 end
 
+-- Month view blank padding above the first week, in window heights. Moving the anchor (virtual scrolling) moves the
+-- kept top week to another buffer line; Neovim reports any topline change to the UI as a scroll (win_viewport
+-- scroll_delta) even when the text on screen stays the same, and GUIs with smooth scrolling animate it. So the padding
+-- absorbs the move and the top week keeps its buffer line. Only when the padding runs out (or grows past twice this)
+-- is it reset, with one topline jump.
+local PAD_SCREENS = 20
+
+-- Prepend n blank lines to a month.build result, shifting all its rows
+local function pad_rows(r, n)
+  local lines = {}
+  for i = 1, n do
+    lines[i] = ""
+  end
+  r.lines = vim.list_extend(lines, r.lines)
+  for _, h in ipairs(r.hls) do
+    h.row = h.row + n
+  end
+  for _, p in pairs(r.pos) do
+    p.row = p.row + n
+  end
+  r.weeks = vim.tbl_map(function(wk) -- copies: r.hit still reads the unshifted weeks
+    return { jdn = wk.jdn, row = wk.row + n, base = wk.base + n, height = wk.height }
+  end, r.weeks)
+  local hit = r.hit
+  r.hit = function(row, col)
+    return hit(row - n, col)
+  end
+end
+
 --- Full redraw (text + highlight extmarks), then update the virtual cursor.
 --- Keeps the viewport's top week; on the first draw, or if the top week is not in the new buffer, puts the first week of the cursor's month at the top.
 function M.draw(s)
@@ -368,6 +398,7 @@ function M.draw(s)
   local cwk = date.week_start(cj, ws)
   local top = s.weeks and (s.top or top_week(s))
 
+  local old_anchor = s.anchor
   local idx = s.anchor and (cwk - s.anchor) / 7
   if not idx or s.wps ~= wps or idx < wps or idx >= 2 * wps then
     s.anchor = cwk - 7 * math.floor(3 * wps / 2)
@@ -393,6 +424,18 @@ function M.draw(s)
     cell_height = opts.cell_height,
     hit = M.hit(s),
   })
+  local function week_at(weeks, anchor, jdn)
+    return weeks[(jdn - anchor) / 7 + 1]
+  end
+  local w = week_at(r.weeks, s.anchor, top_jdn) or week_at(r.weeks, s.anchor, cwk)
+  local old = keep and s.weeks and week_at(s.weeks, old_anchor, top.jdn)
+  local pad = old and old.base - w.base -- the kept top week stays on its buffer line
+  local pad0 = PAD_SCREENS * vim.api.nvim_win_get_height(s.win)
+  if not pad or pad < 0 or pad > 2 * pad0 then
+    pad = pad0
+  end
+  pad_rows(r, pad)
+  s.pad = pad
   vim.bo[s.buf].modifiable = true
   vim.api.nvim_buf_set_lines(s.buf, 0, -1, false, r.lines)
   vim.bo[s.buf].modifiable = false
@@ -401,12 +444,7 @@ function M.draw(s)
   s.locate = function(j)
     return r.pos[j]
   end
-
-  local function week_at(jdn)
-    return s.weeks[(jdn - s.anchor) / 7 + 1]
-  end
-  local w = week_at(top_jdn) or week_at(cwk)
-  set_topline(s, keep and w.base + top.off or w.base)
+  set_topline(s, w.base + pad + (keep and top.off or 0)) -- w is from the unpadded r.weeks
   M.place_cursor(s)
 end
 
@@ -748,8 +786,17 @@ function M.attach(s, group)
         reset_leftcol(s)
       end
       local row = vim.api.nvim_win_get_cursor(s.win)[1] - 1
-      if s.view == "month" and vim.api.nvim_win_get_buf(s.win) == s.buf and row < topline(s) then
-        set_topline(s, row) -- native z<CR>/zt left the cursor line under the header: move it right below
+      if s.view == "month" and vim.api.nvim_win_get_buf(s.win) == s.buf then
+        local pad = s.pad or 0
+        -- Not on a resize: it may also pull topline into the padding, but the redraw that follows restores the remembered top week
+        if not (e and e.height ~= 0) and (row < pad or vim.fn.getwininfo(s.win)[1].topline - 1 < pad) then
+          set_topline(s, 0) -- a native motion (:1, zb etc.) showed the blank padding: back to the first week
+          if row < pad then
+            M.place_cursor(s) -- and the native cursor back to the virtual cursor
+          end
+        elseif row < topline(s) then
+          set_topline(s, row) -- native z<CR>/zt left the cursor line under the header: move it right below
+        end
       end
       M.update_header(s)
     end,
