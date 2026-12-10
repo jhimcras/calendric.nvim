@@ -335,4 +335,35 @@ T["edit: following occurrences with a moved start shifts the split series' exdat
   child.stop()
 end
 
+T["following from the real first occurrence (start off the rule) acts as all; a truncation leaving no occurrence removes the master"] = function()
+  -- The start 11-10 is not on the rule, so the first occurrence is 11-25
+  local OFF = { id = "M", title = "월간", start = "2026-11-10", rrule = "FREQ=MONTHLY;BYMONTHDAY=25", updated = "x" }
+  local dir = start(OFF)
+  child.lua([[_G.scope = 2]])
+  child.type_keys("x")
+  eq(titles_on("2026-12-25"), {})
+  eq(file(dir, "recurring.json").events[1].deleted, true)
+  child.stop()
+  -- Earlier occurrences all excluded: the truncated master would have none, so it is removed (delete)
+  local EX = vim.tbl_extend("force", MASTER, { exdate = { "2026-11-04", "2026-11-11", "2026-11-18" } })
+  dir = start(EX)
+  child.lua([[_G.scope = 2]])
+  child.type_keys("x")
+  eq(titles_on("2026-12-02"), {})
+  eq(file(dir, "recurring.json").events[1].deleted, true)
+  child.stop()
+  -- ... and (edit) only the new series remains
+  dir = start(EX)
+  child.lua([[_G.scope = 2]])
+  child.type_keys("i")
+  edit_save({ title = "새회의" })
+  eq(titles_on("2026-12-02"), { "새회의" })
+  local live = vim.tbl_filter(function(e)
+    return not e.deleted
+  end, file(dir, "recurring.json").events)
+  eq(#live, 1)
+  eq(live[1].title, "새회의")
+  child.stop()
+end
+
 return T

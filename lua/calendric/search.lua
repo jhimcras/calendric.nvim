@@ -61,13 +61,13 @@ local function nearest_shown(model, ev, after, dir)
   end
 end
 
---- First day an event is shown (JDN). For recurring events, the first occurrence that is not excluded or skipped (start date if none)
+--- First day an event is shown (JDN). For recurring events, the first occurrence that is not excluded or skipped (nil if none)
 function M.first_day(model, ev)
   if not ev.rrule then
     return model:first_day(ev)
   end
   local d0 = model:span(ev)
-  return d0 and nearest_shown(model, ev, d0 - 1, 1) or d0
+  return d0 and nearest_shown(model, ev, d0 - 1, 1)
 end
 
 --- Matching events from all year files of visible calendars + recurring masters (sorted by date). A recurring event counts once (its master).
@@ -127,7 +127,14 @@ function M.step(model, matches, from, dir)
     if ev.rrule then
       local d0 = model:span(ev)
       local last = dir < 0 and d0 and recur.last(ev) -- original date: may be a day later in the display time zone
-      consider(d0 and (dir > 0 and nearest_shown(model, ev, d0 - 1, 1) or last and nearest_shown(model, ev, last + 2, -1)) or d0)
+      if dir > 0 then
+        consider(M.first_day(model, ev))
+      elseif last then
+        consider(nearest_shown(model, ev, last + 2, -1))
+      else -- endless recurrence: its start date (a finite one without occurrences has no date)
+        local r = recur.parse(ev.rrule)
+        consider(d0 and r and not (r.count or r.until_) and d0)
+      end
     else
       consider(model:first_day(ev))
     end

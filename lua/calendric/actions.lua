@@ -266,6 +266,12 @@ end
 local SCOPES = { "이번 회차만", "이후 모든 회차", "모든 회차" }
 local SCOPE_NAMES = { "this", "following", "all" }
 
+-- Whether recurring event m has no occurrence before date d (with_ex: count excluded ones too)
+local function none_before(m, d, with_ex)
+  local d0 = date.parse_iso(m.start)
+  return #require("calendric.recur").expand(m, d0, date.parse_iso(d) - 1, { all = with_ex }) == 0
+end
+
 local function choose_scope(s, occ, cb)
   vim.ui.select(SCOPES, { prompt = "Recurring event: " .. occ.title }, function(_, i)
     if not i then
@@ -273,7 +279,7 @@ local function choose_scope(s, occ, cb)
     end
     local scope = SCOPE_NAMES[i]
     local m = s.model.masters[occ._occ]
-    if scope == "following" and occ._orig == m.start:sub(1, 10) then
+    if scope == "following" and none_before(m, occ._orig, true) then
       scope = "all" -- starting from the first occurrence is the same as all
     end
     cb(scope, m)
@@ -336,7 +342,8 @@ local function following_ops(s, occ, ev)
   end
   m.exdate, new.exdate = #keep > 0 and keep or nil, #moved > 0 and moved or nil
   m.rrule = require("calendric.recur").truncate(m.rrule, date.parse_iso(d))
-  local ops = { { "update", m }, { "add", new } }
+  -- No occurrence would remain on the truncated master (earlier ones all excluded): remove it instead
+  local ops = { none_before(m, d) and { "remove", m.id } or { "update", m }, { "add", new } }
   local shifted = {}
   for _, op in ipairs(shift_exceptions(s, m, new, date.parse_iso(new.start) - date.parse_iso(d), d)) do
     shifted[op[2].id] = op[2]
@@ -1079,7 +1086,7 @@ local function delete_recurring(s, occ)
     end
     local ovs = overrides(s, m, scope == "all" and "" or d)
     local function go(with_overrides)
-      local ops = { scope == "all" and { "remove", m.id } or { "update", vim.tbl_extend("force", m, { rrule = require("calendric.recur").truncate(m.rrule, date.parse_iso(d)) }) } }
+      local ops = { (scope == "all" or none_before(m, d)) and { "remove", m.id } or { "update", vim.tbl_extend("force", m, { rrule = require("calendric.recur").truncate(m.rrule, date.parse_iso(d)) }) } }
       for _, e in ipairs(with_overrides and ovs or {}) do
         ops[#ops + 1] = { "remove", e.id }
       end
@@ -1423,11 +1430,13 @@ function M.search_quickfix(pattern)
   local items = {}
   for _, ev in ipairs(matches) do
     local j = search.first_day(s.model, ev)
-    local _, _, time = s.model:span(ev) -- start time in the display time zone, like the date
-    items[#items + 1] = {
-      text = string.format("%s %s%s%s", date.format(j), time or "", ev.rrule and "↻" or "", ev.title),
-      user_data = { id = ev.id, date = date.format(j), calendar = ev.calendar },
-    }
+    if j then -- a recurring event with no occurrence has no date to list
+      local _, _, time = s.model:span(ev) -- start time in the display time zone, like the date
+      items[#items + 1] = {
+        text = string.format("%s %s%s%s", date.format(j), time or "", ev.rrule and "↻" or "", ev.title),
+        user_data = { id = ev.id, date = date.format(j), calendar = ev.calendar },
+      }
+    end
   end
   vim.fn.setqflist({}, " ", { title = "Calendric: " .. pattern, items = items })
   s.search = { pattern = pattern, dir = 1, match = search.compile(pattern) }

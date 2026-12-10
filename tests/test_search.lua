@@ -134,6 +134,15 @@ T["step: when only a finite recurring event matches, backward wrap goes to the l
   eq(step(ev, "2026-11-04", -1), "2026-11-04")
 end
 
+T["first_day/step: a recurring event with no occurrence has no date (not its start date)"] = function()
+  local m = model.new()
+  -- start 11-10 is off the rule and UNTIL ends before the first occurrence 11-25
+  local ev = H.event({ id = "E", title = "Emptyneedle", start = "2026-11-10", rrule = "FREQ=MONTHLY;BYMONTHDAY=25;UNTIL=20261124" })
+  eq(search.first_day(m, ev), nil)
+  eq(search.step(m, { ev }, date.parse_iso("2026-11-01"), 1), nil)
+  eq(search.step(m, { ev }, date.parse_iso("2026-12-01"), -1), nil)
+end
+
 T["step: weekend-skipping recurring events skip hidden weekend occurrences"] = function()
   local m = model.new()
   local function step(ev, from, dir)
