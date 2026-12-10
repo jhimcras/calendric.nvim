@@ -295,7 +295,7 @@ function M.build(opts)
       today_ci = ci
     end
   end
-  if opts.now and today_ci then
+  if opts.now and today_ci and math.floor(opts.now / 86400) + date.EPOCH_JDN == opts.today then -- only on now's own date
     local m = math.floor(opts.now % 86400 / 60)
     local i = math.floor((m - lo) / sm)
     if i >= 0 and i < nslots then

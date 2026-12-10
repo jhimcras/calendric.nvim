@@ -84,10 +84,10 @@ function M.parse_iso(s)
   return M.ymd(y, m, d)
 end
 
---- Today (JDN). Tests replace this function to mock it.
+--- Today (JDN) in the display time zone. Tests replace this function to mock it.
 function M.today()
-  local t = os.date("*t")
-  return M.ymd(t.year, t.month, t.day)
+  local tz = require("calendric.tz") -- lazy: calendric.tz requires this module
+  return floor(tz.to_local(tz.local_zone(), os.time()) / 86400) + EPOCH_JDN
 end
 
 local WEEKDAYS = { sunday = 0, monday = 1, tuesday = 2, wednesday = 3, thursday = 4, friday = 5, saturday = 6 }
