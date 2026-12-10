@@ -124,6 +124,23 @@ T["unknown zone"] = function()
   eq((tz.get("Nowhere/City")), nil)
 end
 
+T["tzdata=system: a directory name (Asia) is an unknown zone, not an error"] = function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. "/Asia", "p")
+  local orig_dir, orig_src, orig_notify = vim.env.TZDIR, tz.source, vim.notify
+  local msgs = {}
+  vim.env.TZDIR = dir
+  tz.source = "system"
+  vim.notify = function(msg) msgs[#msgs + 1] = msg end
+  local ok, res = pcall(tz.exists, "Asia")
+  local ok2, err2 = pcall(require("calendric.actions").timezone, "Asia")
+  vim.env.TZDIR, tz.source, vim.notify = orig_dir, orig_src, orig_notify
+  vim.fn.delete(dir, "rf")
+  eq({ ok, res }, { true, false })
+  eq({ ok2, err2 }, { true, nil })
+  eq(msgs, { "calendric: unknown time zone: Asia" })
+end
+
 T["offset notation parsing (Z, +09:00)"] = function()
   local w, o, has_time = tz.parse_stamp("2026-11-02T04:00Z")
   eq({ w, o, has_time }, { utc("2026-11-02T04:00"), 0, true })

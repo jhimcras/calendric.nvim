@@ -36,9 +36,9 @@ local function load_system(name)
   if not f then
     return nil
   end
-  local z = tzif.parse(f:read("*a"))
+  local data = f:read("*a") -- nil when name is a directory (e.g. "Asia")
   f:close()
-  return z
+  return data and tzif.parse(data)
 end
 
 --- Load a zone. source defaults to M.source. system is replaced by bundled on Windows, and falls back to bundled when the file is missing.
