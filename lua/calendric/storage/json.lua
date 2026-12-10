@@ -288,7 +288,7 @@ function Store:_set_file(cal, year, raw, all, merge, bad)
       if terr and not tz_warned[key] then
         tz_warned[key] = true
         vim.notify(
-          string.format("calendric: %s; loading event %q (%s) in %s/%d at its written time without offset conversion", terr, tostring(ev.title), tostring(ev.id), cal, year),
+          string.format("calendric: %s; loading event %q (%s) in %s/%s at its written time without offset conversion", terr, tostring(ev.title), tostring(ev.id), cal, tostring(year)),
           vim.log.levels.WARN
         )
       end

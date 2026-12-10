@@ -119,6 +119,24 @@ T["a recurring event is not saved (rrule dropped) while recurring.json is corrup
   eq(H.read(dir .. "/default/recurring.json"), "{bad")
 end
 
+T["a recurring event with an unresolvable tz warns naming recurring.json and still loads"] = function()
+  local store, dir = H.store()
+  H.write(
+    dir .. "/default/recurring.json",
+    '{"version":1,"events":[{"id":"RM","title":"Phobos","start":"2026-01-05T09:00:00+09:00","tz":"Mars/Phobos","rrule":"FREQ=WEEKLY"},'
+      .. '{"id":"RN","title":"Normal","start":"2026-01-06","rrule":"FREQ=DAILY"}]}'
+  )
+  local res, notified = capture(function()
+    return { store:recurring_events() }
+  end)
+  local events, errs = unpack(res[1])
+  eq(ids(events), { "RM", "RN" })
+  eq(errs, {})
+  eq(#notified, 1)
+  eq(notified[1][2], vim.log.levels.WARN)
+  assert(notified[1][1]:find("default/recurring", 1, true), notified[1][1])
+end
+
 T["an unresolved event color falls back to the calendar color"] = function()
   local store = H.store({ calendars = { work = { color = "red" } } })
   eq(store:color({ calendar = "work", color = "reed" }), "red")
