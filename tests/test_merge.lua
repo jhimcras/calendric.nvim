@@ -229,4 +229,58 @@ T["saving the edit buffer: Overwrite after an external delete saves regular even
   end
 end
 
+T["undo / redo: an event changed externally since is not overwritten without asking"] = function()
+  local dir = H.tmpdir()
+  local function disk1()
+    return vim.json.decode(H.read(dir .. "/default/2026.json")).events[1]
+  end
+  H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = {
+    { id = "T1", title = "Original Task", start = "2026-11-24", all_day = true, done = false, updated = "2026-01-01T00:00:00Z" },
+  } }))
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 11, 24) end
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    vim.notify = function() end
+    _G.prompts = 0
+    vim.ui.select = function(_, o, cb) _G.prompt = o.prompt; _G.prompts = _G.prompts + 1; cb(_G.choice) end
+  ]], dir))
+  -- Without an external change, T then u restores only the check, without asking
+  child.type_keys("T")
+  eq(disk1().done, true)
+  child.type_keys("u")
+  eq({ disk1().done, disk1().title, child.lua_get("_G.prompts") }, { false, "Original Task", 0 })
+  child.type_keys("<C-r>")
+  eq(disk1().done, true)
+  -- An external tool renames it (newer updated)
+  local ext = disk1()
+  ext.title, ext.updated = "Synced Task", "2099-01-01T00:00:00Z"
+  H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = { ext } }))
+  child.lua([[ require("calendric").session.watch:check_all(); vim.wait(100, function() return false end) ]])
+  -- Cancel: the external title stays, and the step stays undoable
+  child.lua([[ _G.choice = "Cancel" ]])
+  child.type_keys("u")
+  eq(child.lua_get("_G.prompt"), "Event was changed externally.")
+  eq({ disk1().done, disk1().title }, { true, "Synced Task" })
+  eq(child.lua_get("#require('calendric').session.undo"), 1)
+  -- Overwrite: undo as before
+  child.lua([[ _G.choice = "Overwrite" ]])
+  child.type_keys("u")
+  eq({ disk1().done, disk1().title }, { false, "Original Task" })
+  eq(child.lua_get("_G.prompts"), 2)
+  -- External delete before redo is detected too
+  H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = {
+    { id = "T1", start = "2026-11-24", deleted = true, updated = "2099-02-01T00:00:00Z" },
+  } }))
+  child.lua([[ require("calendric").session.watch:check_all(); vim.wait(100, function() return false end) ]])
+  child.lua([[ _G.choice = "Cancel" ]])
+  child.type_keys("<C-r>")
+  eq(child.lua_get("_G.prompts"), 3)
+  eq(disk1().deleted, true)
+  child.stop()
+end
+
 return T

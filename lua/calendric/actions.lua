@@ -193,7 +193,14 @@ end
 -- Apply the operations in order as one store batch, so each file is locked, merged and written once however many
 -- events change. If any fails (or the final write does), undo those already applied so the store and model stay as
 -- they were. Returns: list of inverse operations (in application order) | nil, err
-local function run_ops(s, ops)
+-- Each inverse operation records in .expect the `updated` its event has right after this change (false: absent), so
+-- undo/redo can tell whether the event was changed externally since. check=true: refuse with nil, CONFLICT if any
+-- operation's event no longer matches its .expect (checked after the batch has merged the files from disk)
+local CONFLICT = {}
+local function op_id(op)
+  return op[1] == "remove" and op[2] or op[2].id
+end
+local function run_ops(s, ops, check)
   local files = {}
   for _, op in ipairs(ops) do
     vim.list_extend(files, s.store:files_of(op[1], op[2]))
@@ -206,12 +213,25 @@ local function run_ops(s, ops)
     return true
   end
   local ok, e = s.store:batch(files, function()
+    local seen = {}
+    for _, op in ipairs(check and ops or {}) do
+      local id = op_id(op)
+      if op.expect ~= nil and not seen[id] then -- only the first op per id sees the state before this batch
+        local cur = s.store:get(id)
+        if (cur and cur.updated or false) ~= op.expect then
+          return nil, CONFLICT
+        end
+      end
+      seen[id] = true
+    end
     for _, op in ipairs(ops) do
       local inv, xe = exec(s, op)
       if not inv then
         rollback()
         return nil, xe
       end
+      local cur = s.store:get(op_id(op))
+      inv.expect = cur and cur.updated or false
       done[#done + 1] = inv
     end
     applied = true
@@ -1139,12 +1159,12 @@ end
 
 -- Apply a saved list of operations in reverse from the end. Returns: list of inverse operations (in application order) | nil, err
 -- On failure, undo what was already applied so the store and model stay as they were
-local function replay(s, ops)
+local function replay(s, ops, force)
   local rev = {}
   for i = #ops, 1, -1 do
     rev[#rev + 1] = ops[i]
   end
-  local invs, e = run_ops(s, rev)
+  local invs, e = run_ops(s, rev, not force)
   if not invs then
     return nil, e
   end
@@ -1153,36 +1173,42 @@ local function replay(s, ops)
   return invs
 end
 
-function M.undo()
+-- Undo/redo one step from stack `from`, pushing its inverse onto stack `to`. If an event of the step was changed or
+-- deleted externally since, ask before overwriting it (§6.6); on Cancel the step stays where it was
+local function step(from, to, none, msg)
   local s = session()
-  local ops = s and s.undo and table.remove(s.undo)
+  local ops = s and s[from] and table.remove(s[from])
   if not ops then
-    return vim.notify("calendric: nothing to undo")
+    return vim.notify("calendric: nothing to " .. none)
   end
-  local invs, e = replay(s, ops)
-  if not invs then
-    table.insert(s.undo, ops) -- put it back so it can be retried after a failure (lock timeout etc.)
-    return err(e)
+  local function go(force)
+    local invs, e = replay(s, ops, force)
+    if not invs then
+      table.insert(s[from], ops) -- put it back so it can be retried after a failure (lock timeout etc.)
+      if e ~= CONFLICT then
+        return err(e)
+      end
+      vim.ui.select({ "Overwrite", "Cancel" }, { prompt = "Event was changed externally." }, function(choice)
+        if choice == "Overwrite" and s[from][#s[from]] == ops then -- still the step to undo/redo
+          table.remove(s[from])
+          go(true)
+        end
+      end)
+      return
+    end
+    s[to] = s[to] or {}
+    table.insert(s[to], invs)
+    vim.notify(msg) -- the changed event may be off screen
   end
-  s.redo = s.redo or {}
-  table.insert(s.redo, invs)
-  vim.notify("calendric: undone") -- the changed event may be off screen
+  go(false)
+end
+
+function M.undo()
+  step("undo", "redo", "undo", "calendric: undone")
 end
 
 function M.redo()
-  local s = session()
-  local ops = s and s.redo and table.remove(s.redo)
-  if not ops then
-    return vim.notify("calendric: nothing to redo")
-  end
-  local invs, e = replay(s, ops)
-  if not invs then
-    table.insert(s.redo, ops) -- put it back so it can be retried after a failure (lock timeout etc.)
-    return err(e)
-  end
-  s.undo = s.undo or {}
-  table.insert(s.undo, invs)
-  vim.notify("calendric: redone")
+  step("redo", "undo", "redo", "calendric: redone")
 end
 
 --- Quick add (:Calendric add {spec})

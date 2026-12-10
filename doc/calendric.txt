@@ -214,6 +214,9 @@ Action            Default key      Description ~
 `select_col`      `<C-v>`          Start/end blockwise visual mode
 `select_clear`    `<Esc>`          End visual mode (cancels a move in move mode)
 `undo`            `u`              Undo the last change (session memory only)
+                                   If an event it would change was changed
+                                   or deleted externally since, it asks
+                                   first (overwrite/cancel); same for redo
 `redo`            `<C-r>`          Redo an undone change (cleared on a new change)
 `next_event` `prev_event`  `<Tab>` `<S-Tab>`   Cycle the event selection within a cell (month view only)
 `goto_next_event` `goto_prev_event`  `]e` `[e`  Go to the next/previous event (week/day views only)
