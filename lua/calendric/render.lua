@@ -631,6 +631,17 @@ function M.refresh(s)
   end
 end
 
+-- Put buffer line row at the logical top, then update the cursor. The month view redraws the buffer under the current
+-- topline instead of scrolling, since Neovim reports a scroll to the UI and smooth-scrolling GUIs animate it
+local function scroll_to(s, row)
+  if s.view == "month" then
+    s.top = top_week(s, math.max(row, s.weeks[1].row))
+    return M.draw(s, topline(s))
+  end
+  set_topline(s, row)
+  M.place_cursor(s)
+end
+
 --- Center the cursor's cell (month: week cell, others: cursor line) vertically in the window
 function M.center(s)
   local p = s.locate(cursor.jdn(s.cursor), s.view ~= "month" and s.cursor.slot or nil, lane_of(s, s.cursor))
@@ -644,8 +655,7 @@ function M.center(s)
     p = { row = w and w.base or p.row }
     size = w and w.height or size
   end
-  set_topline(s, p.row + math.floor(size / 2) - math.floor(h / 2))
-  M.place_cursor(s)
+  scroll_to(s, p.row + math.floor(size / 2) - math.floor(h / 2))
 end
 
 --- zz: month view puts the cursor week second from the top (one week visible above it); week/day views center the cursor
@@ -656,8 +666,19 @@ function M.scroll_cursor(s)
   local i = (date.week_start(cursor.jdn(s.cursor), require("calendric.config").options.week_start) - s.anchor) / 7 + 1
   local w = s.weeks[i - 1] or s.weeks[i]
   if w then
-    set_topline(s, w.base)
-    M.place_cursor(s)
+    scroll_to(s, w.base)
+  end
+end
+
+--- z<CR>/zt: the cursor week (week/day views: the cursor line) at the top
+function M.scroll_cursor_top(s)
+  local p = s.locate(cursor.jdn(s.cursor), s.view ~= "month" and s.cursor.slot or nil, lane_of(s, s.cursor))
+  if s.view == "month" then
+    local w = s.weeks[(date.week_start(cursor.jdn(s.cursor), require("calendric.config").options.week_start) - s.anchor) / 7 + 1]
+    p = w and { row = w.base }
+  end
+  if p then
+    scroll_to(s, p.row)
   end
 end
 

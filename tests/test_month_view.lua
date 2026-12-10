@@ -579,7 +579,7 @@ T["resize: line widths match after redraw, cursor date kept, column count switch
   child.stop()
 end
 
-T["virtual scroll: j/k never change topline, past the screen edge the buffer is redrawn instead (smooth-scrolling GUIs would animate it)"] = function()
+T["virtual scroll: j/k, t, zz, z<CR> never change topline, the buffer is redrawn instead (smooth-scrolling GUIs would animate it)"] = function()
   start_child(H.tmpdir())
   local function state()
     return child.lua_get([[{ require("calendric").session.anchor, vim.fn.line("w0") }]])
@@ -599,6 +599,33 @@ T["virtual scroll: j/k never change topline, past the screen edge the buffer is 
     end
     eq(moves > 1, true)
   end
+  -- t / zz / z<CR> / zt scroll the same way
+  local w0 = child.fn.line("w0")
+  local function top_jdn()
+    return child.lua_get([[(function()
+      local s = require("calendric").session
+      local top = vim.fn.line("w0") - 1 + require("calendric.render").HEADER_H
+      for _, w in ipairs(s.weeks) do
+        if w.base == top then
+          return w.jdn
+        end
+      end
+    end)()]])
+  end
+  local function cursor_week()
+    return date.week_start(date.parse_iso(cursor_date()), child.lua_get([[require("calendric.config").options.week_start]]))
+  end
+  for _, key in ipairs({ "t", "]y", "zz", "z<CR>", "]y", "zt", "t" }) do
+    child.type_keys(key)
+    eq(child.fn.line("w0"), w0)
+    eq(viewport_has_cursor(), true)
+    if key == "zz" then
+      eq(top_jdn(), cursor_week() - 7) -- the cursor week second from the top
+    elseif key == "z<CR>" or key == "zt" then
+      eq(top_jdn(), cursor_week())
+    end
+  end
+  eq(cursor_date(), "2026-11-24")
   -- A native jump into the blank padding above the first week goes back to the weeks and the virtual cursor
   local date0 = cursor_date()
   child.type_keys(":1<CR>")

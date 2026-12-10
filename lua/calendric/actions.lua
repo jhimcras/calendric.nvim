@@ -131,6 +131,12 @@ M.scroll_cursor = function()
     require("calendric.render").scroll_cursor(s)
   end
 end
+M.scroll_cursor_top = function()
+  local s = session()
+  if s then
+    require("calendric.render").scroll_cursor_top(s)
+  end
+end
 
 -- ===== Event CRUD =====
 local UNDO_MAX = 50

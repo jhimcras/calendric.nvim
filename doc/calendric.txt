@@ -232,6 +232,7 @@ Action            Default key      Description ~
 `scroll_down` `scroll_up`  `<C-e>` `<C-y>`  Virtual scroll (1 line; the panel if the day view has a detail panel)
 `page_down` `page_up`      `<C-f>` `<C-b>`  Virtual scroll (1 screen; the panel if the day view has a detail panel)
 `scroll_cursor`   `zz`             Scroll so the cursor week is second from the top (month view; centers the cursor in the week/day views)
+`scroll_cursor_top` `z<CR>` `zt`  Scroll so the cursor week is at the top (the cursor line in the week/day views)
 `wheel_down` `wheel_up`    `<ScrollWheelDown/Up>`  Mouse scroll
 `click`           `<LeftMouse>`    Move to the clicked date (slot in the week/day views), selecting the event if over one
 `double_click`    `<2-LeftMouse>`  Edit the event if over one; on an empty cell, new event on that date

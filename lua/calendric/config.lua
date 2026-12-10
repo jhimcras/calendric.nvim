@@ -82,6 +82,7 @@ M.defaults = {
     page_down = "<C-f>",
     page_up = "<C-b>",
     scroll_cursor = "zz",
+    scroll_cursor_top = { "z<CR>", "zt" },
     wheel_down = "<ScrollWheelDown>",
     wheel_up = "<ScrollWheelUp>",
     click = "<LeftMouse>",
