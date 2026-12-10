@@ -201,7 +201,11 @@ function M.open(opts)
   })
   require("calendric.render").attach(s, group)
   highlight.hide_cursor()
-  require("calendric.render").draw(s)
+  local ok, err = pcall(require("calendric.render").draw, s)
+  if not ok then
+    M.close() -- wiping the buffer detaches the session, so the next :Calendric is not blocked by "already open"
+    error(err, 0)
+  end
   require("calendric.holidays").auto()
 end
 

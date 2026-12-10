@@ -179,6 +179,21 @@ function M.setup(opts)
   local tz = require("calendric.tz")
   tz.source = M.options.tzdata
   tz.reset()
+  -- Validate after tz.source is set: an unknown zone would make week/day views and date.today() throw
+  local zone = M.options.timezone
+  if zone ~= nil and not (type(zone) == "string" and tz.exists(zone)) then
+    vim.notify(("calendric: unknown timezone %s; detecting the local time zone"):format(vim.inspect(zone)), vim.log.levels.WARN)
+    M.options.timezone = nil
+  end
+  local extra = {}
+  for _, z in ipairs(type(M.options.extra_timezones) == "table" and M.options.extra_timezones or {}) do
+    if type(z) == "string" and tz.exists(z) then
+      table.insert(extra, z)
+    else
+      vim.notify(("calendric: unknown timezone %s in extra_timezones; ignoring it"):format(vim.inspect(z)), vim.log.levels.WARN)
+    end
+  end
+  M.options.extra_timezones = extra
   return M.options
 end
 
