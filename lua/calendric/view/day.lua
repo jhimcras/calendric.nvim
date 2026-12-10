@@ -22,9 +22,13 @@ function M.detail(s_model, store, ev, opts)
   local zone = opts.local_tz
   if info.time then
     local t1, t2 = hhmm_of(info.ds), hhmm_of(info.de)
-    local multi = info.e > info.s
-    local function range(a, b, label)
-      return (multi and (info.ds:sub(1, 10) .. " ") or "") .. a .. (b ~= a and ("-" .. (multi and (info.de:sub(1, 10) .. " ") or "") .. b) or "") .. " " .. label
+    -- d1/d2/multi: date prefixes for a multi-day range (default: display time zone dates)
+    local function range(a, b, label, d1, d2, multi)
+      d1, d2 = d1 or info.ds:sub(1, 10), d2 or info.de:sub(1, 10)
+      if multi == nil then
+        multi = info.e > info.s
+      end
+      return (multi and (d1 .. " ") or "") .. a .. (b ~= a and ("-" .. (multi and (d2 .. " ") or "") .. b) or "") .. " " .. label
     end
     local at = week.stamp_utc(info.ds, zone) -- abbreviations follow the event's start time (DST)
     lines[#lines + 1] = range(t1, t2, week.abbr(zone, at))
@@ -35,7 +39,8 @@ function M.detail(s_model, store, ev, opts)
       end
     end
     if ev.tz and ev.tz ~= zone then
-      lines[#lines + 1] = range(hhmm_of(ev.start), hhmm_of(ev["end"] or ev.start), week.abbr(ev.tz, at) .. " (" .. ev.tz .. ")")
+      local d1, d2 = ev.start:sub(1, 10), (ev["end"] or ev.start):sub(1, 10)
+      lines[#lines + 1] = range(hhmm_of(ev.start), hhmm_of(ev["end"] or ev.start), week.abbr(ev.tz, at) .. " (" .. ev.tz .. ")", d1, d2, d2 > d1)
     end
   else
     lines[#lines + 1] = info.s == info.e and date.format(info.s) or (date.format(info.s) .. " ~ " .. date.format(info.e))

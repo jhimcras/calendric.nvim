@@ -312,6 +312,14 @@ T["day view: detail tz abbreviations follow the event time, not now"] = function
   eq(detail("w")[4], "21:00-22:00 EST (America/New_York)")
 end
 
+T["day view: detail original tz line of a multi-day event uses the event tz dates"] = function()
+  local m = model.new({ display_tz = "Asia/Seoul" })
+  m:add(ev("x", "출장", "2026-12-01T22:00", "2026-12-03T10:00", { tz = "America/New_York" }))
+  local l = day.detail(m, H.store(), m.events.x, { local_tz = "Asia/Seoul" })
+  eq(l[2], "2026-12-02 12:00-2026-12-04 00:00 KST")
+  eq(l[3], "2026-12-01 22:00-2026-12-03 10:00 EST (America/New_York)")
+end
+
 -- ===== Session: view switching / movement =====
 T["day view: long detail panel lines wrap to the indent"] = function()
   eq(day.wrap("abcdefghij", 4), { "abcd", "efgh", "ij" })
