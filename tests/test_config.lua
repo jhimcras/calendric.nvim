@@ -87,4 +87,27 @@ T["border: invalid values fall back to the default with a warning"] = function()
   eq(warned, 3)
 end
 
+T["timezone: setup() again applies the new value to the cached local zone"] = function()
+  local tz = require("calendric.tz")
+  config.setup({ timezone = "Europe/Paris" })
+  eq(tz.local_zone(), "Europe/Paris")
+  config.setup({ timezone = "Asia/Tokyo" })
+  eq(tz.local_zone(), "Asia/Tokyo")
+  -- Removing timezone goes back to detection instead of keeping the old value
+  local detect = tz.detect
+  tz.detect = function() return "America/Chicago" end
+  config.setup({})
+  eq(tz.local_zone(), "America/Chicago")
+  tz.detect = detect
+end
+
+T["timezone: setup() clears the :Calendric timezone display override"] = function()
+  local tz = require("calendric.tz")
+  config.setup({ timezone = "Europe/Paris" })
+  tz.set_display_zone("America/New_York")
+  eq(tz.local_zone(), "America/New_York")
+  config.setup({ timezone = "Asia/Tokyo" })
+  eq(tz.local_zone(), "Asia/Tokyo")
+end
+
 return T

@@ -268,6 +268,11 @@ function M.set_display_zone(name)
   display_zone = name
 end
 
+--- Forget the cached local zone and the display override (called by setup: timezone/tzdata may have changed)
+function M.reset()
+  local_zone, display_zone = nil, nil
+end
+
 --- Bundled zone names (sorted, for completion)
 function M.names()
   local names = vim.tbl_keys(require("calendric.tz.data"))

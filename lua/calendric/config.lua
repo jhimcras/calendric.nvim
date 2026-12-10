@@ -176,7 +176,9 @@ function M.setup(opts)
     )
     M.options.border = M.defaults.border
   end
-  require("calendric.tz").source = M.options.tzdata
+  local tz = require("calendric.tz")
+  tz.source = M.options.tzdata
+  tz.reset()
   return M.options
 end
 
