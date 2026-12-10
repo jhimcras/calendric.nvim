@@ -99,6 +99,13 @@ T["EXDATE excludes; COUNT counts excluded occurrences too"] = function()
   eq(#starts(ev, "2026-01-01", "2027-01-01", { all = true }), 3)
 end
 
+T["last: COUNT expands past 10 years; skips EXDATE; never-matching rule ends"] = function()
+  eq(date.format(recur.last(rec("2026-01-01", "FREQ=YEARLY;COUNT=15"))), "2040-01-01")
+  eq(date.format(recur.last(rec("2026-01-01", "FREQ=YEARLY;COUNT=15", { exdate = { "2040-01-01" } }))), "2039-01-01")
+  eq(date.format(recur.last(rec("2026-01-01", "FREQ=DAILY;COUNT=100000"))), date.format(date.ymd(2026, 1, 1) + 99999))
+  eq(recur.last(rec("2026-01-01", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=3")), nil)
+end
+
 T["an override occurrence replaces the master occurrence"] = function()
   local m = model.new()
   m:add(rec("2026-11-04", "FREQ=WEEKLY;COUNT=3", { exdate = { "2026-11-11" } }))

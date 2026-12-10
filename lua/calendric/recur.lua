@@ -266,10 +266,13 @@ function M.expand(ev, from, to, opts)
     return wall > u.wall
   end
 
-  local out, count = {}, 0
+  -- opts.last=true returns only the start JDN of the last non-excluded occurrence (or nil), without building the list.
+  -- The calendar repeats every 400 years (146097 days), so 400*INTERVAL years without an occurrence means there are no more.
+  local last_only = opts and opts.last
+  local out, count, last, seen = {}, 0, nil, d0
   while true do
     local ps, pe = period(n)
-    if ps - 7 > to then
+    if ps - 7 > to or (last_only and ps - seen > 146097 * I) then
       break
     end
     local cands = {}
@@ -292,10 +295,17 @@ function M.expand(ev, from, to, opts)
     for _, j in ipairs(cands) do
       if j >= d0 then
         if (r.count and count >= r.count) or past_until(j) then
+          if last_only then
+            return last
+          end
           return out
         end
-        count = count + 1
-        if j + dur >= from and j <= to and not ex[date.format(j)] then
+        count, seen = count + 1, j
+        if last_only then
+          if next(ex) == nil or not ex[date.format(j)] then
+            last = j
+          end
+        elseif j + dur >= from and j <= to and not ex[date.format(j)] then
           out[#out + 1] = {
             start = date.format(j) .. (timepart and ("T" .. timepart) or ""),
             ["end"] = ev["end"] and (date.format(j + dur) .. (etime and ("T" .. etime) or "")) or nil,
@@ -304,6 +314,9 @@ function M.expand(ev, from, to, opts)
       end
     end
     n = n + 1
+  end
+  if last_only then
+    return last
   end
   return out
 end
@@ -333,14 +346,17 @@ function M.nearest(ev, after, dir)
 end
 
 --- Start date (JDN) of the last occurrence of a finite recurrence (COUNT/UNTIL) | nil. nil for an infinite recurrence.
---- COUNT searches from the start; UNTIL searches only within the 10 years before it.
+--- COUNT expands all count occurrences from the start; UNTIL searches only within the 10 years before it.
 function M.last(ev)
   local r = M.parse(ev.rrule or "")
   local d0 = date.parse_iso(ev.start or "")
   if not (r and d0 and (r.count or r.until_)) then
     return nil
   end
-  local hi = r.until_ and r.until_.jdn or d0 + WINDOW
+  if not r.until_ then
+    return M.expand(ev, d0, math.huge, { last = true })
+  end
+  local hi = r.until_.jdn
   local list = M.expand(ev, math.max(d0, hi - WINDOW), hi)
   return list[1] and date.parse_iso(list[#list].start) or nil
 end
