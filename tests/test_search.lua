@@ -344,6 +344,25 @@ T["<CR> in quickfix: an event of a calendar hidden after building the list does 
   child.stop()
 end
 
+T["<CR> in quickfix: an event moved or deleted after building the list goes to its current date or notifies"] = function()
+  start({ { id = "B", title = "점심 회의", start = "2026-11-10", updated = "x" } })
+  child.cmd("Calendric search 회의")
+  local qf_win = child.api.nvim_get_current_win()
+  child.lua([[local s = require("calendric").session
+    local ev = vim.deepcopy(s.store:get("B")); ev.start = "2026-11-11"; assert(s.store:update(ev))]])
+  child.cmd("2")
+  child.type_keys("<CR>")
+  eq(cur(), "2026-11-11")
+  child.cmd("copen")
+  child.lua([[assert(require("calendric").session.store:remove("B"))]])
+  child.cmd("2")
+  child.type_keys("<CR>")
+  eq(cur(), "2026-11-11")
+  eq(child.api.nvim_get_current_win(), qf_win)
+  assert(child.lua_get("_G.last_msg"):find("no longer exists", 1, true))
+  child.stop()
+end
+
 T["quickfix: recurring events show the date of the first non-excluded occurrence and move to it"] = function()
   for _, c in ipairs({ { { "2026-12-03" }, "2026-12-10" }, { nil, "2026-12-03" } }) do
     local dir = start()

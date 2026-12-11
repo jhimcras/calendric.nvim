@@ -1487,10 +1487,22 @@ function M.search_quickfix(pattern)
     if not (j and cur and cur.win and vim.api.nvim_win_is_valid(cur.win)) then
       return vim.cmd("normal! \r")
     end
+    -- The event may have moved (date/calendar) or been deleted after the list was built: use where it is now
+    local id = item.user_data.id
+    local ev = id and (cur.store:get(id) or (cur.store:all_events() and cur.store:get(id)))
+    if id and not ev then
+      return vim.notify("calendric: event no longer exists; search again", vim.log.levels.WARN)
+    end
     -- Don't jump to an empty date if the event belongs to a calendar hidden after the list was built (§6.7)
-    local cal = item.user_data.calendar
+    local cal = ev and ev.calendar or item.user_data.calendar
     if cal and not cur.store:is_visible(cal) then
       return vim.notify(string.format("calendric: calendar '%s' is hidden", cur.store:info(cal).title), vim.log.levels.WARN)
+    end
+    if ev then
+      j = require("calendric.search").first_day(cur.model, ev)
+      if not j then
+        return vim.notify("calendric: event has no occurrence; search again", vim.log.levels.WARN)
+      end
     end
     vim.api.nvim_set_current_win(cur.win)
     goto_jdn(cur, j)
