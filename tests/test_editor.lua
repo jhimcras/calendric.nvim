@@ -73,6 +73,12 @@ T["# in tags is kept; only a whitespace-delimited # starts a comment"] = functio
   eq(roundtrip(ev), ev)
 end
 
+T["calendar: a name with ' # ' is kept verbatim"] = function()
+  local ev = H.event({ calendar = "Team # Ops" })
+  eq(assert(editor.parse(editor.serialize(ev))).calendar, "Team # Ops")
+  eq(roundtrip(ev), ev)
+end
+
 T["rrule: UNTIL before the start date is refused"] = function()
   local f, err = editor.parse({ "title: a", "start: 2026-12-09", "rrule: FREQ=WEEKLY;UNTIL=20200101" })
   eq(f, nil)

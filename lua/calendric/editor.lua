@@ -70,7 +70,8 @@ function M.parse(lines)
       if not k or not KEYS[k] then
         return nil, "invalid line: " .. line
       end
-      if k ~= "title" then
+      -- title and calendar are names taken verbatim (a calendar directory may be named `Team # Ops`)
+      if k ~= "title" and k ~= "calendar" then
         -- A comment is `#` at the start or after whitespace, followed by whitespace or the end (`#tag`, `c#` stay values)
         local p = (" " .. v .. " "):find("%s#%s")
         v = p and trim(v:sub(1, p - 1)) or v
