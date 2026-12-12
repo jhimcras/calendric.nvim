@@ -3,7 +3,7 @@ local date = require("calendric.date")
 
 local M = {}
 
-local KEYS = { title = true, start = true, ["end"] = true, time = true, color = true, tags = true, calendar = true, rrule = true, skip_weekend = true, exdate = true, todo = true }
+local KEYS = { title = true, start = true, ["end"] = true, time = true, location = true, color = true, tags = true, calendar = true, rrule = true, skip_weekend = true, exdate = true, todo = true }
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -57,7 +57,7 @@ local function build(f, sd, ed, t1, t2)
   return f
 end
 
---- Edit buffer lines -> fields { title, start, end, all_day, color, tags, desc, calendar, rrule, skip_weekend, exdate, done } | nil, err
+--- Edit buffer lines -> fields { title, start, end, all_day, location, color, tags, desc, calendar, rrule, skip_weekend, exdate, done } | nil, err
 function M.parse(lines)
   local kv, desc = {}, nil
   for i, line in ipairs(lines) do
@@ -70,8 +70,8 @@ function M.parse(lines)
       if not k or not KEYS[k] then
         return nil, "invalid line: " .. line
       end
-      -- title and calendar are names taken verbatim (a calendar directory may be named `Team # Ops`)
-      if k ~= "title" and k ~= "calendar" then
+      -- title, location and calendar are taken verbatim (a calendar directory may be named `Team # Ops`)
+      if k ~= "title" and k ~= "location" and k ~= "calendar" then
         -- A comment is `#` at the start or after whitespace, followed by whitespace or the end (`#tag`, `c#` stay values)
         local p = (" " .. v .. " "):find("%s#%s")
         v = p and trim(v:sub(1, p - 1)) or v
@@ -103,7 +103,7 @@ function M.parse(lines)
       return nil, t2
     end
   end
-  local f = { title = kv.title, color = kv.color ~= "" and kv.color or nil, calendar = kv.calendar ~= "" and kv.calendar or nil }
+  local f = { title = kv.title, location = kv.location ~= "" and kv.location or nil, color = kv.color ~= "" and kv.color or nil, calendar = kv.calendar ~= "" and kv.calendar or nil }
   if kv.rrule and kv.rrule ~= "" then
     local rr, rerr = require("calendric.recur").normalize(kv.rrule)
     if not rr then
@@ -227,6 +227,7 @@ function M.serialize(ev, zone)
     lines[#lines + 1] = "time:  " .. t1 .. (t2 ~= t1 and ("-" .. t2) or "") .. tz_note(ev, zone)
   end
   vim.list_extend(lines, {
+    "location: " .. require("calendric.view.layout").oneline(type(ev.location) == "string" and ev.location or ""),
     "color: " .. (ev.color or ""),
     "tags:  " .. table.concat(vim.tbl_map(function(t) return (t:gsub("[\\,]", "\\%0")) end, ev.tags or {}), ", "),
     "calendar: " .. (ev.calendar or ""),
@@ -247,7 +248,7 @@ end
 function M.apply(base, f, local_tz)
   local ev = vim.deepcopy(base)
   ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
-  ev.color, ev.tags, ev.desc = f.color, f.tags, f.desc
+  ev.location, ev.color, ev.tags, ev.desc = f.location, f.color, f.tags, f.desc
   ev.rrule = f.rrule
   ev.skip_weekend = f.skip_weekend
   ev.done = f.done

@@ -68,6 +68,15 @@ end
 
 local dw = vim.fn.strdisplaywidth
 
+--- text followed by ` · location` when the location (iCalendar LOCATION) is set and the whole fits in display width w; otherwise text unchanged
+function M.with_location(text, loc, w)
+  if type(loc) ~= "string" or not loc:find("%S") then
+    return text
+  end
+  local s = text .. " · " .. M.oneline(loc)
+  return dw(M.expand_tabs(s)) <= w and s or text
+end
+
 --- Expand tabs to tabstop spaces relative to the string start (a tab's width depends on its screen column, which would misalign line widths)
 function M.expand_tabs(s)
   if not s:find("\t", 1, true) then

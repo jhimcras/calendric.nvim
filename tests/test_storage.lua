@@ -34,6 +34,14 @@ T["year file save/load round trip"] = function()
   eq(data.events[1].calendar, nil)
 end
 
+T["location field save/load round trip, stored after tags"] = function()
+  local store, dir = H.store()
+  assert(store:add(H.event({ start = "2026-11-06", tags = { "work" }, location = "3층 \"회의실\", 301호", desc = "d" })))
+  eq(H.store({ dir = dir }):events_for_year(2026)[1].location, "3층 \"회의실\", 301호")
+  local raw = H.read(dir .. "/default/2026.json")
+  assert(raw:find('"tags"', 1, true) < raw:find('"location"', 1, true) and raw:find('"location"', 1, true) < raw:find('"desc"', 1, true))
+end
+
 T["skip_weekend field save/load round trip"] = function()
   local store, dir = H.store()
   assert(store:add(H.event({ start = "2026-11-06", skip_weekend = true })))

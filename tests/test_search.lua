@@ -47,6 +47,12 @@ T["matches: title / description / tags"] = function()
   eq(search.matches(m, { title = "a", desc = "b", tags = { "work" } }), false)
 end
 
+T["matches: location"] = function()
+  local m = search.compile("301")
+  eq(search.matches(m, { title = "회의", location = "3층 301호" }), true)
+  eq(search.matches(m, { title = "회의", location = "302호" }), false)
+end
+
 local function fill()
   local store = H.store()
   assert(store:add(H.event({ id = "A", title = "회의 준비", start = "2025-03-02" })))

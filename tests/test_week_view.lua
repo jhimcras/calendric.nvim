@@ -299,6 +299,47 @@ T["week/day views: timed events show the time with the title; when narrow, start
   end
 end
 
+T["week/day views: location after the title when it fits, on the row below the title in taller blocks, omitted otherwise"] = function()
+  local function evs(loc)
+    return {
+      ev("a", "휴가", "2026-11-03", nil, { location = loc }),
+      ev("b", "점심", "2026-11-04T12:00", "2026-11-04T13:00", { tz = "Asia/Seoul", location = loc }),
+      ev("c", "회의", "2026-11-05T09:00", "2026-11-05T11:00", { tz = "Asia/Seoul", location = loc }),
+    }
+  end
+  local function widths_ok(r)
+    for _, l in ipairs(r.lines) do
+      eq(vim.api.nvim_strwidth(l), vim.api.nvim_strwidth(r.lines[1]))
+    end
+  end
+  for _, view in ipairs({ week, day }) do
+    local over = view == day and { cursor = cursor.new("2026-11-04") } or {}
+    local r = build(view, vim.tbl_extend("force", { width = 200 }, over), evs("식당"))
+    local text = table.concat(r.lines, "\n")
+    assert(text:find("12:00-13:00 점심 · 식당 ", 1, true)) -- one-row block: appended to the title line
+    if view == week then
+      assert(text:find("│ 휴가 · 식당 ", 1, true)) -- all-day area
+      -- Two-row block: title row without the location, the location on the next row
+      local row = find_row(r, "09:00-11:00 회의")
+      assert(not r.lines[row + 1]:find("식당", 1, true))
+      assert(r.lines[row + 2]:find("│ 식당 ", 1, true))
+      eq(r.lines[row + 3]:find("식당", 1, true), nil)
+    end
+    widths_ok(r)
+    -- Too narrow for title and location: the title line is drawn as without a location
+    local narrow = build(view, vim.tbl_extend("force", { width = view == week and 80 or 30 }, over), evs("아주 긴 장소 이름"))
+    eq(narrow.lines[find_row(narrow, "점심") + 1], build(view, vim.tbl_extend("force", { width = view == week and 80 or 30 }, over), evs(nil)).lines[find_row(narrow, "점심") + 1])
+    widths_ok(narrow)
+  end
+  -- The location line is shortened in a narrow column
+  local r = build(week, { width = 80 }, evs("아주 긴 장소 이름"))
+  local row = find_row(r, "회의")
+  assert(r.lines[row + 2]:find("│ 아주..", 1, true) or r.lines[row + 2]:find("│ 아주 ..", 1, true), r.lines[row + 2])
+  -- Detail lines
+  local _, o = build(day, {}, evs("식당"))
+  assert(vim.tbl_contains(day.detail(o.model, o.store, o.model.events.b, o), "장소: 식당"))
+end
+
 T["day view: detail panel / hidden when off or narrow, recurrence rule"] = function()
   assert(not table.concat(build(day).lines, "\n"):find("상세", 1, true)) -- default: off
   local r, o = build(day, { panel_width = 35 })

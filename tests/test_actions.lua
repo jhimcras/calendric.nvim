@@ -564,7 +564,7 @@ T["visual A/I: filled with the selection's start/end dates, one event per span f
   start()
   child.lua([[vim.ui.input = function(o, cb) cb("회의") end]])
   child.type_keys("v", "2h", "A")
-  eq({ lines()[2], lines()[3], lines()[4]:sub(1, 5) }, { "start: 2026-11-22", "end:   2026-11-24", "color" })
+  eq({ lines()[2], lines()[3], lines()[4]:sub(1, 9) }, { "start: 2026-11-22", "end:   2026-11-24", "location:" })
   child.type_keys("q")
   eq(sel(), {})
   child.type_keys("<C-v>", "j", "h", "I") -- Sat/Sun columns, 2 weeks

@@ -93,8 +93,11 @@ local function item_text(it, width, time, period)
   else
     body = title
   end
+  local pw = period and vim.fn.strdisplaywidth(period)
+  if body ~= "" and body ~= time and not (period and pw + 4 > avail) then
+    body = layout.with_location(body, ev.location, period and (avail - pw - 1) or avail) -- only when the whole title also fits
+  end
   if period then
-    local pw = vim.fn.strdisplaywidth(period)
     if pw + 4 <= avail then -- room for 3+ title cells: title (shortened) + period
       body = layout.fit(body, avail - pw - 1) .. " " .. period
     else -- period only, right-aligned (fit shortens it if it still overflows)
@@ -205,6 +208,7 @@ function M.build(opts)
                 if w - 1 >= 9 then
                   body = info.time .. " " .. body
                 end
+                body = layout.with_location(body, pev.location, w - 3)
                 local g = highlight.for_event(pev, opts.hit and opts.hit(pev) and "CalendricSearch" or nil)
                 -- If a piece is narrower than 3, the " • " prefix is also clipped to width w (otherwise the following columns would be pushed)
                 local t = w >= 3 and (" " .. BULLET .. " " .. layout.fit(body, w - 3)) or layout.fit(" " .. BULLET, w)

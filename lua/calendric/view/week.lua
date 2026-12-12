@@ -16,17 +16,32 @@ local function minutes(hhmm)
 end
 
 --- Event text in the starting cell of a time slot (width avail): `09:30-10:15 Title` if it fits, otherwise `09:30 Title`.
---- Cells where adding the time would leave the title narrower than MIN_TITLE cells (or the whole title if shorter) show the title only
+--- Cells where adding the time would leave the title narrower than MIN_TITLE cells (or the whole title if shorter) show the title only.
+--- loc: location appended as ` · location` when the whole fits (layout.with_location); nil to leave it out
 local MIN_TITLE = 6
-local function timed_text(info, title, avail)
+local function timed_text(info, title, avail, loc)
   local need = math.min(vim.fn.strdisplaywidth(title), MIN_TITLE)
   local t = info.time
   for _, label in ipairs({ info.time2 and info.time2 ~= t and (t .. "-" .. info.time2) or t, t }) do
     if avail - #label - 1 >= need then
-      return label .. " " .. layout.fit(title, avail - #label - 1)
+      return label .. " " .. layout.fit(layout.with_location(title, loc, avail - #label - 1), avail - #label - 1)
     end
   end
-  return layout.fit(title, avail)
+  return layout.fit(layout.with_location(title, loc, avail), avail)
+end
+
+--- Location of a timed event block t for slot row i starting at minute m (slot length sm). t.title_row: row where its title was drawn.
+--- A block taller than one row shows its location on its own in the row after its title (fitted to the width); a one-row block
+--- appends it to the title line when it fits. Returns: location to append to the title line, location line text (nil if none)
+local function block_location(t, m, sm, i)
+  local loc = t.ev.location
+  if type(loc) ~= "string" or not loc:find("%S") then
+    return nil, nil
+  end
+  if t.t1 >= m or i == 0 then -- title row
+    return t.t2 <= m + sm and loc or nil, nil
+  end
+  return nil, t.title_row == i - 1 and layout.oneline(loc) or nil
 end
 
 local function rule(l, m, r, widths)
@@ -365,12 +380,16 @@ function M.build(opts)
           if t then
             seg.group = highlight.for_event(t.ev, opts.hit and opts.hit(t.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(t.ev)))
             seg.accent = highlight.for_event(t.ev, highlight.accent_group(opts.store:color(t.ev))) -- left vertical bar
+            local loc, loc_line = block_location(t, m, sm, i)
             if t.t1 >= m or i == 0 then
               local suffix = more[l] and (" (+" .. more[l] .. ")") or ""
               if w - 1 - #suffix < 1 then
                 suffix = ""
               end
-              seg.text = " " .. timed_text(model.info[t.ev.id], layout.title(t.ev), w - 1 - #suffix) .. suffix
+              seg.text = " " .. timed_text(model.info[t.ev.id], layout.title(t.ev), w - 1 - #suffix, loc) .. suffix
+              t.title_row = i
+            elseif loc_line and w >= 2 then
+              seg.text = " " .. layout.fit(loc_line, w - 1)
             end
             sub[#sub + 1] = { x, x + w, t.ev, l }
           end
@@ -388,6 +407,7 @@ function M.build(opts)
         end
         group = highlight.for_event(pick.ev, opts.hit and opts.hit(pick.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(pick.ev)))
         accent = highlight.for_event(pick.ev, highlight.accent_group(opts.store:color(pick.ev))) -- left vertical bar
+        local loc, loc_line = block_location(pick, m, sm, i)
         if pick.t1 >= m or i == 0 then -- title only in the start slot (the first slot if it starts outside the range)
           local suffix = #cell > 1 and (" (+" .. (#cell - 1) .. ")") or ""
           local avail = widths[ci] - 1
@@ -395,7 +415,10 @@ function M.build(opts)
           if avail - #suffix < 1 then
             suffix = ""
           end
-          text = " " .. timed_text(model.info[pick.ev.id], title, avail - #suffix) .. suffix
+          text = " " .. timed_text(model.info[pick.ev.id], title, avail - #suffix, loc) .. suffix
+          pick.title_row = i
+        elseif loc_line and #cell == 1 and widths[ci] >= 2 then -- location line only when this cell shows nothing but the block
+          text = " " .. layout.fit(loc_line, widths[ci] - 1)
         end
       end
       slot_cells[slot_row_n .. ":" .. ci] = { cell = cell, nl = segs and nl or 1 }

@@ -23,6 +23,25 @@ T["round trip: timed event (with/without end time)"] = function()
   eq(editor.serialize(pt)[4], "time:  13:00")
 end
 
+T["location: round trip verbatim (` # `, commas, backslashes), empty means none, line breaks shown on one line"] = function()
+  for _, loc in ipairs({ "3층 회의실", "Room # 2, Bldg A", "C:\\share\\a" }) do
+    local ev = H.event({ start = "2026-11-02T13:00", ["end"] = "2026-11-02T14:00", all_day = false, tz = "Asia/Seoul", location = loc, calendar = "default" })
+    eq(editor.serialize(ev)[5], "location: " .. loc)
+    eq(roundtrip(ev), ev)
+  end
+  local ev = H.event({ start = "2026-11-02", calendar = "default" })
+  eq(editor.serialize(ev)[4], "location: ")
+  eq(roundtrip(ev), ev)
+  eq(assert(editor.parse({ "title: a", "start: 2026-11-02", "location:   " })).location, nil)
+  -- Clearing the line removes the location
+  local with = H.event({ start = "2026-11-02", location = "x", calendar = "default" })
+  local lines = editor.serialize(with)
+  lines[4] = "location: "
+  eq(editor.apply(with, assert(editor.parse(lines)), "Asia/Seoul").location, nil)
+  -- An externally written location with line breaks is one line in the edit buffer
+  eq(editor.serialize(H.event({ start = "2026-11-02", location = "A\nB" }))[4], "location: A B")
+end
+
 T["round trip: calendar names with non-ASCII, spaces, dots"] = function()
   for _, cal in ipairs({ "개인", "my cal", "work.old" }) do
     local ev = H.event({ start = "2026-11-02", calendar = cal })
@@ -145,6 +164,12 @@ T["edit float: :w saves, q cancels"] = function()
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "title: 회의2" })
   child.cmd("write")
   eq(child.lua_get([[vim.tbl_values(require("calendric").session.model.events)[1].title]]), "회의2")
+  -- Location: set on the location line, saved to the file
+  child.type_keys("i")
+  eq(child.api.nvim_buf_get_lines(0, 3, 4, false)[1], "location: ")
+  child.api.nvim_buf_set_lines(0, 3, 4, false, { "location: 3층 # 301호" })
+  child.cmd("write")
+  eq(vim.json.decode(H.read(dir .. "/default/2026.json")).events[1].location, "3층 # 301호")
   child.stop()
 end
 
@@ -232,8 +257,8 @@ T["new event: on a week/day view time slot, the cursor time is prefilled as the 
   eq(open_lines("week", 810), { "title: ", "start: 2026-11-04", "end:   2026-11-04", "time:  13:30" })
   eq(open_lines("day", 540), { "title: ", "start: 2026-11-04", "end:   2026-11-04", "time:  09:00" })
   -- Positions without time info (all-day area slot=nil) and the month view stay all-day events
-  eq(open_lines("week", nil)[4], "color: ")
-  eq(open_lines("month", 810)[4], "color: ")
+  eq(open_lines("week", nil)[4], "location: ")
+  eq(open_lines("month", 810)[4], "location: ")
   child.stop()
 end
 
@@ -292,7 +317,7 @@ T["<CR> on the color line of the edit float: enter the value via the color previ
     vim.cmd("Calendric")
     local s = require("calendric").session
     _G.eb, _G.ew = require("calendric.editor").open(s, nil)
-    vim.api.nvim_win_set_cursor(_G.ew, { 4, 0 })
+    vim.api.nvim_win_set_cursor(_G.ew, { 5, 0 })
     vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
     local pw = vim.api.nvim_get_current_win()
     local pb = vim.api.nvim_win_get_buf(pw)
@@ -305,7 +330,7 @@ T["<CR> on the color line of the edit float: enter the value via the color previ
   eq(child.lua_get("_G.picker"), true)
   eq(child.lua_get("_G.marks") > 0, true)
   eq(child.lua_get("vim.api.nvim_get_current_win() == _G.ew"), true)
-  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 3, 4, false)[1]"), "color: " .. child.lua_get("_G.name"))
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 4, 5, false)[1]"), "color: " .. child.lua_get("_G.name"))
   child.stop()
 end
 
@@ -339,8 +364,8 @@ T["<CR> on the skip_weekend line: a picker opens and the chosen value goes into 
     vim.cmd("Calendric")
     local s = require("calendric").session
     _G.eb, _G.ew = require("calendric.editor").open(s, nil)
-    vim.api.nvim_win_set_cursor(_G.ew, { 8, 0 })
-    _G.line = vim.api.nvim_buf_get_lines(_G.eb, 7, 8, false)[1]
+    vim.api.nvim_win_set_cursor(_G.ew, { 9, 0 })
+    _G.line = vim.api.nvim_buf_get_lines(_G.eb, 8, 9, false)[1]
     vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
     local pw = vim.api.nvim_get_current_win()
     _G.picker = pw ~= _G.ew
@@ -350,7 +375,7 @@ T["<CR> on the skip_weekend line: a picker opens and the chosen value goes into 
   eq(child.lua_get("_G.line"), "skip_weekend: ")
   eq(child.lua_get("_G.picker"), true)
   eq(child.lua_get("vim.api.nvim_get_current_win() == _G.ew"), true)
-  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 7, 8, false)[1]"), "skip_weekend: weekend+holiday")
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 8, 9, false)[1]"), "skip_weekend: weekend+holiday")
   child.stop()
 end
 
@@ -363,8 +388,8 @@ T["<CR> on the todo line: a picker opens and the chosen value goes into the line
     vim.cmd("Calendric")
     local s = require("calendric").session
     _G.eb, _G.ew = require("calendric.editor").open(s, nil)
-    vim.api.nvim_win_set_cursor(_G.ew, { 9, 0 })
-    _G.line = vim.api.nvim_buf_get_lines(_G.eb, 8, 9, false)[1]
+    vim.api.nvim_win_set_cursor(_G.ew, { 10, 0 })
+    _G.line = vim.api.nvim_buf_get_lines(_G.eb, 9, 10, false)[1]
     vim.api.nvim_feedkeys(vim.keycode("<CR>"), "x", false)
     local pw = vim.api.nvim_get_current_win()
     _G.picker = pw ~= _G.ew
@@ -375,7 +400,7 @@ T["<CR> on the todo line: a picker opens and the chosen value goes into the line
   eq(child.lua_get("_G.line"), "todo:  ")
   eq({ child.lua_get("_G.picker"), child.lua_get("_G.initial") }, { true, 3 })
   eq(child.lua_get("vim.api.nvim_get_current_win() == _G.ew"), true)
-  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 8, 9, false)[1]"), "todo:  open")
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.eb, 9, 10, false)[1]"), "todo:  open")
   child.stop()
 end
 

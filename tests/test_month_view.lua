@@ -130,6 +130,32 @@ T["snapshot: first-day label, span │ removal, +N, truncation"] = function()
   end
 end
 
+T["location: shown after the title only when it all fits, otherwise the cell is drawn as without it"] = function()
+  local function evs(loc)
+    return {
+      ev("1", "등산", "2026-11-10", nil, { location = loc }),
+      ev("2", "Sprint", "2026-11-02", "2026-11-03", { location = loc }),
+      ev("3", "리뷰", "2026-11-06T13:00", nil, { all_day = false, location = loc }),
+    }
+  end
+  local text = table.concat(build(evs("301호"), { width = 200 }).lines, "\n")
+  assert(text:find("│ 등산 · 301호 ", 1, true))
+  assert(text:find(" Sprint · 301호 ", 1, true))
+  assert(text:find("13:00 리뷰 · 301호 ", 1, true))
+  -- No room (cell width 8): identical to the rendering without a location
+  eq(build(evs("아주 긴 장소 이름")).lines, build(evs(nil)).lines)
+  -- Time-overlapping events split horizontally
+  local over = {
+    ev("a", "A", "2026-11-11T10:00", "2026-11-11T11:00", { all_day = false, location = "X" }),
+    ev("b", "B", "2026-11-11T10:30", "2026-11-11T11:30", { all_day = false }),
+  }
+  text = table.concat(build(over, { width = 200 }).lines, "\n")
+  assert(text:find("10:00 A · X", 1, true) and not text:find("B · ", 1, true))
+  for _, l in ipairs(build(over, { width = 200 }).lines) do
+    eq(vim.fn.strdisplaywidth(l), 200)
+  end
+end
+
 T["auto cell height: 5 weeks fit in the window for a month with few events"] = function()
   local r = build(SAMPLE, { cell_height = "auto", height = 37 })
   for _, w in ipairs(r.weeks) do

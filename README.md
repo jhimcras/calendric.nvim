@@ -15,8 +15,8 @@ mode, and plain JSON file storage that external tools can read and write.
 - **Vim motions** — operators (`d`, `c`, `y` + motion), visual / linewise /
   blockwise selection (`v`, `V`, `<C-v>`), paste (`p`), undo / redo (`u`,
   `<C-r>`)
-- **Search** — `/` `?` `n` `N` across titles, descriptions and tags, plus a
-  quickfix list via `:Calendric search`
+- **Search** — `/` `?` `n` `N` across titles, locations, descriptions and
+  tags, plus a quickfix list via `:Calendric search`
 - **Recurring events** — full RFC 5545 RRULE support (`BYDAY`, `BYSETPOS`,
   `BYWEEKNO`, …), with "this / following / all occurrences" editing
 - **Time zones** — IANA time zones with bundled tzdata, DST-correct

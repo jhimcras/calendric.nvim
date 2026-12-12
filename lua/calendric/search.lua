@@ -1,4 +1,4 @@
--- Event search (§4.4): match title/description/tags with a vim regex (respects 'ignorecase'/'smartcase')
+-- Event search (§4.4): match title/location/description/tags with a vim regex (respects 'ignorecase'/'smartcase')
 local recur = require("calendric.recur")
 
 local M = {}
@@ -24,9 +24,9 @@ function M.compile(pattern)
   end
 end
 
---- Whether any of the event's title/description/tags matches
+--- Whether any of the event's title/location/description/tags matches
 function M.matches(match, ev)
-  if match(ev.title or "") or (ev.desc and match(ev.desc)) then
+  if match(ev.title or "") or (type(ev.location) == "string" and match(ev.location)) or (ev.desc and match(ev.desc)) then
     return true
   end
   for _, t in ipairs(ev.tags or {}) do

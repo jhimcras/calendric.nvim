@@ -14,7 +14,7 @@ local function hhmm_of(stamp)
   return stamp:match("T(%d%d:%d%d)")
 end
 
---- Event detail lines: title, time (display time zone + extra time zones, plus the original tz if different), calendar, recurrence, tags, description
+--- Event detail lines: title, time (display time zone + extra time zones, plus the original tz if different), location, calendar, recurrence, tags, description
 function M.detail(s_model, store, ev, opts)
   local info = s_model.info[ev.id]
   local cb = layout.checkbox(ev)
@@ -44,6 +44,9 @@ function M.detail(s_model, store, ev, opts)
     end
   else
     lines[#lines + 1] = info.s == info.e and date.format(info.s) or (date.format(info.s) .. " ~ " .. date.format(info.e))
+  end
+  if type(ev.location) == "string" and ev.location:find("%S") then
+    lines[#lines + 1] = "장소: " .. layout.oneline(ev.location)
   end
   lines[#lines + 1] = "캘린더: " .. store:info(ev.calendar or "").title
   if ev.rrule then
