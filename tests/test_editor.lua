@@ -73,6 +73,13 @@ T["# in tags is kept; only a whitespace-delimited # starts a comment"] = functio
   eq(roundtrip(ev), ev)
 end
 
+T["tags: a comma or backslash inside a tag survives the edit buffer"] = function()
+  local ev = H.event({ tags = { "Sales, EMEA", "review", "a\\b", "x\\" }, calendar = "default" })
+  eq(roundtrip(ev), ev)
+  local f = assert(editor.parse({ "title: a", "start: 2026-11-02", "tags: Sales\\, EMEA, C:\\path, b" }))
+  eq(f.tags, { "Sales, EMEA", "C:\\path", "b" })
+end
+
 T["calendar: a name with ' # ' is kept verbatim"] = function()
   local ev = H.event({ calendar = "Team # Ops" })
   eq(assert(editor.parse(editor.serialize(ev))).calendar, "Team # Ops")

@@ -157,13 +157,31 @@ function M.parse(lines)
     return nil, "invalid calendar: " .. f.calendar
   end
   if kv.tags then
-    local tags = {}
-    for t in kv.tags:gmatch("[^,]+") do
-      t = trim(t)
+    -- Commas separate tags; `\,` is a comma inside a tag and `\\` a backslash (iCalendar TEXT escaping)
+    local tags, cur = {}, {}
+    local function flush()
+      local t = trim(table.concat(cur))
       if t ~= "" then
         tags[#tags + 1] = t
       end
+      cur = {}
     end
+    local i, s = 1, kv.tags
+    while i <= #s do
+      local c, n = s:sub(i, i), s:sub(i + 1, i + 1)
+      if c == "\\" and (n == "," or n == "\\") then
+        cur[#cur + 1] = n
+        i = i + 2
+      else
+        if c == "," then
+          flush()
+        else
+          cur[#cur + 1] = c
+        end
+        i = i + 1
+      end
+    end
+    flush()
     f.tags = #tags > 0 and tags or nil
   end
   if desc and desc:match("%S") then
@@ -210,7 +228,7 @@ function M.serialize(ev, zone)
   end
   vim.list_extend(lines, {
     "color: " .. (ev.color or ""),
-    "tags:  " .. table.concat(ev.tags or {}, ", "),
+    "tags:  " .. table.concat(vim.tbl_map(function(t) return (t:gsub("[\\,]", "\\%0")) end, ev.tags or {}), ", "),
     "calendar: " .. (ev.calendar or ""),
     "rrule: " .. (ev.rrule or ""),
     "skip_weekend: " .. (ev.skip_weekend == "weekend+holiday" and "weekend+holiday" or ev.skip_weekend and "weekend" or ""),

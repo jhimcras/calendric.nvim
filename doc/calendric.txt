@@ -454,6 +454,8 @@ line, and starts editing the value (insert) on other lines. >
     ---
     Description (free text)
 <
+- `tags` are comma separated; write `\,` for a comma inside a tag and `\\`
+  for a backslash.
 - `rrule` aliases: `daily` `weekly` `monthly` `yearly` `weekdays`.
 - Changing `calendar` moves the event to another calendar.
 - If the event being edited was changed externally, saving warns and asks
