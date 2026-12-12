@@ -28,6 +28,11 @@ T["compile: ignorecase / smartcase"] = function()
     eq(search.compile("Abc")("xAbcx"), true)
     eq(search.compile("a\\Sc")("abc"), true) -- uppercase in an escape does not affect smartcase
   end)
+  with_opts({ ic = true, sc = true }, function()
+    eq(search.compile("Ä")("ä"), false) -- a non-ASCII uppercase letter also makes it case-sensitive
+    eq(search.compile("Ä")("Ä"), true)
+    eq(search.compile("ä")("Ä"), true)
+  end)
   with_opts({ ic = false, sc = false }, function()
     eq(search.compile("^회.*의$")("회의"), true) -- vim regex
     eq(search.compile("[")("a[b"), true) -- an invalid regex becomes a substring search

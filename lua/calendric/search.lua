@@ -3,9 +3,15 @@ local recur = require("calendric.recur")
 
 local M = {}
 
+-- Whether the pattern has an uppercase letter outside a `\x` escape (Unicode-aware, like vim's 'smartcase')
+local function has_upper(pattern)
+  local p = vim.fn.substitute(pattern, [[\\.]], "", "g")
+  return vim.fn.tolower(p) ~= p
+end
+
 --- Pattern -> match(text) -> boolean. Falls back to substring search if the vim regex is invalid.
 function M.compile(pattern)
-  local ic = vim.o.ignorecase and not (vim.o.smartcase and pattern:gsub("\\.", ""):find("%u"))
+  local ic = vim.o.ignorecase and not (vim.o.smartcase and has_upper(pattern))
   local ok, re = pcall(vim.regex, (ic and "\\c" or "\\C") .. pattern)
   if ok then
     return function(text)
