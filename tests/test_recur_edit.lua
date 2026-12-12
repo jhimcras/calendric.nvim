@@ -366,4 +366,43 @@ T["following from the real first occurrence (start off the rule) acts as all; a 
   child.stop()
 end
 
+T["a following-scope change removing the master also handles overrides of earlier occurrences"] = function()
+  local EX = vim.tbl_extend("force", MASTER, { exdate = { "2026-11-04", "2026-11-11", "2026-11-18" } })
+  local O = { id = "O", title = "바뀐회의", start = "2026-11-12", all_day = true, parent = "M", recurrence_id = "2026-11-11", updated = "x" }
+  local function o(dir)
+    return file(dir, "2026.json").events[1]
+  end
+  -- Delete: the earlier override is asked about with the master; y deletes it, undo restores it
+  local dir = start(EX, { O })
+  child.lua([[_G.scope = 2]])
+  child.type_keys("x")
+  eq(float_titles(), { " Delete " })
+  child.type_keys("y")
+  eq(titles_on("2026-11-12"), {})
+  eq(o(dir).deleted, true)
+  child.type_keys("u")
+  eq(titles_on("2026-11-12"), { "바뀐회의" })
+  eq({ o(dir).parent, o(dir).deleted }, { "M", nil })
+  -- n keeps it as a standalone event (no link to the removed master), undo relinks it
+  child.type_keys("x", "n")
+  eq(file(dir, "recurring.json").events[1].deleted, true)
+  eq(titles_on("2026-11-12"), { "바뀐회의" })
+  eq({ o(dir).parent, o(dir).recurrence_id }, { nil, nil })
+  child.type_keys("u")
+  eq({ o(dir).parent, o(dir).recurrence_id }, { "M", "2026-11-11" })
+  child.stop()
+  -- Edit: the earlier override becomes a standalone event, undo relinks it
+  dir = start(EX, { O })
+  child.lua([[_G.scope = 2]])
+  child.type_keys("i")
+  edit_save({ title = "새회의" })
+  eq(file(dir, "recurring.json").events[1].deleted, true)
+  eq(titles_on("2026-11-12"), { "바뀐회의" })
+  eq({ o(dir).parent, o(dir).recurrence_id }, { nil, nil })
+  child.type_keys("u")
+  eq({ o(dir).parent, o(dir).recurrence_id }, { "M", "2026-11-11" })
+  eq(file(dir, "recurring.json").events[1].deleted, nil)
+  child.stop()
+end
+
 return T

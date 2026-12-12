@@ -324,6 +324,13 @@ local function overrides(s, m, from)
   return list
 end
 
+-- Keep override e as a standalone event: clear its link to a master that is removed (or no longer has its occurrence)
+local function detach(e)
+  local e2 = vim.deepcopy(e)
+  e2.parent, e2.recurrence_id = nil, nil
+  return { "update", e2 }
+end
+
 -- Shift a date/date-time stamp by n days (keeping any time part)
 local function shift_days(x, n)
   return date.format(date.parse_iso(x) + n) .. x:sub(11)
@@ -379,6 +386,13 @@ local function following_ops(s, occ, ev)
     local e2 = shifted[e.id] or vim.deepcopy(e)
     e2.parent = new.id
     ops[#ops + 1] = { "update", e2 }
+  end
+  if ops[1][1] == "remove" then -- overrides of the earlier (excluded) occurrences would lose their master
+    for _, e in ipairs(overrides(s, m, "")) do
+      if e.recurrence_id < d then
+        ops[#ops + 1] = detach(e)
+      end
+    end
   end
   return ops
 end
@@ -1111,11 +1125,13 @@ local function delete_recurring(s, occ)
       m.exdate = vim.list_extend(m.exdate or {}, { d })
       return run(s, { { "update", m } }, single_register(s, occ))
     end
-    local ovs = overrides(s, m, scope == "all" and "" or d)
+    -- Removing the master (all, or no occurrence left before d) covers the overrides of earlier occurrences too
+    local removed = scope == "all" or none_before(m, d)
+    local ovs = overrides(s, m, removed and "" or d)
     local function go(with_overrides)
-      local ops = { (scope == "all" or none_before(m, d)) and { "remove", m.id } or { "update", vim.tbl_extend("force", m, { rrule = require("calendric.recur").truncate(m.rrule, date.parse_iso(d)) }) } }
-      for _, e in ipairs(with_overrides and ovs or {}) do
-        ops[#ops + 1] = { "remove", e.id }
+      local ops = { removed and { "remove", m.id } or { "update", vim.tbl_extend("force", m, { rrule = require("calendric.recur").truncate(m.rrule, date.parse_iso(d)) }) } }
+      for _, e in ipairs(ovs) do
+        ops[#ops + 1] = with_overrides and { "remove", e.id } or detach(e) -- kept ones become standalone events
       end
       run(s, ops)
     end
