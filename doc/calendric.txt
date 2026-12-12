@@ -674,6 +674,7 @@ Group                     Purpose                    Default link ~
 `CalendricEvent{Color}Accent` Start/end cells per color  Palette `accent`
 `CalendricNow`            Week/day view current time slot  `CursorLineNr`
 `CalendricNowSlot`        Week/day view current time slot background  `#fff1b8` (dark `#4a4531`)
+`CalendricNowEvent`       Week/day view current time slot over events  underline in the `CalendricNow` foreground color
 `CalendricSearch`         Search matches             `Search`
 `CalendricPanelTitle`     Detail panel event titles  `Title`
 `CalendricPanelBlock`     Detail panel block box of emphasized events `CalendricCursor`

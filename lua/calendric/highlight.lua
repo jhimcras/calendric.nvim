@@ -118,6 +118,8 @@ function M.setup()
   set("CalendricSaturday", { fg = dark and "#61afef" or "#0550ae" })
   set("CalendricSunday", { fg = dark and "#e06c75" or "#cf222e" })
   set("CalendricNowSlot", { bg = dark and "#4a4531" or "#fff1b8" })
+  -- Current time slot over event cells: underline only (in the CalendricNow color), so the event colors and text stay readable
+  set("CalendricNowEvent", { underline = true, sp = vim.api.nvim_get_hl(0, { name = "CalendricNow", link = false }).fg })
   set("CalendricHiddenCursor", { blend = 100, nocombine = true })
   -- Week/day view cursor: the cursor background covers the event background, so add a text color contrasting with it when none is set
   local cur = vim.api.nvim_get_hl(0, { name = "CalendricCursor", link = false })

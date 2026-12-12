@@ -141,6 +141,9 @@ function M.build(opts)
       elseif sp.group then
         hls[#hls + 1] = { row = r, col = col, end_col = col + #sp.text, group = sp.group }
       end
+      if sp.now then
+        hls[#hls + 1] = { row = r, col = col, end_col = col + #sp.text, group = "CalendricNowEvent" }
+      end
       if sp.lead then
         hls[#hls + 1] = highlight.accent(r, col, col + 1, sp.accent)
       end
@@ -330,6 +333,7 @@ function M.build(opts)
         end
       end
       local text, group, segs, accent = blank(widths[ci]), nil, nil, nil
+      local now_cell = now_slot == i and ci == today_ci
       local nl = 0
       for _, t in ipairs(cell) do
         nl = math.max(nl, t.group.n)
@@ -357,7 +361,7 @@ function M.build(opts)
         for l = 1, nl do
           local w = lw + (l <= widths[ci] - lw * nl and 1 or 0)
           local t = bylane[l]
-          local seg = { text = blank(w) }
+          local seg = { text = blank(w), group = not t and now_cell and "CalendricNowSlot" or nil } -- empty lanes keep the current time slot background
           if t then
             seg.group = highlight.for_event(t.ev, opts.hit and opts.hit(t.ev) and "CalendricSearch" or highlight.event_group(opts.store:color(t.ev)))
             seg.accent = highlight.for_event(t.ev, highlight.accent_group(opts.store:color(t.ev))) -- left vertical bar
@@ -395,10 +399,11 @@ function M.build(opts)
         end
       end
       slot_cells[slot_row_n .. ":" .. ci] = { cell = cell, nl = segs and nl or 1 }
-      if not group and not segs and now_slot == i and ci == today_ci then
+      if not group and not segs and now_cell then
         group = "CalendricNowSlot" -- current time slot: background only on today's column cells without events
       end
-      specs[#specs + 1] = { text = text, group = group, ci = ci, segs = segs, accent = accent, lead = accent ~= nil }
+      -- Cells with events in the current time slot keep the event colors and get the CalendricNowEvent overlay (underline) instead
+      specs[#specs + 1] = { text = text, group = group, ci = ci, segs = segs, accent = accent, lead = accent ~= nil, now = now_cell and #cell > 0 }
     end
     slot_row[i] = with_panel(row(specs))
     slot_at[slot_row[i]] = { m = m, evs = slot_evs }

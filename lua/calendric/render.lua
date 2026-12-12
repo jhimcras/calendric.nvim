@@ -373,6 +373,32 @@ local function pad_rows(r, n)
   end
 end
 
+M.NOW_TICK_MS = 10000 -- how often an open week/day view checks whether the current time slot changed
+
+-- Current time slot (date + slot index) of wall-clock epoch now: the week/day views redraw only when it changes
+local function now_key(s, now)
+  return math.floor(now / 86400) .. ":" .. math.floor(now % 86400 / 60 / s.slot_minutes)
+end
+
+local function stop_now_timer(s)
+  if s.now_timer and not s.now_timer:is_closing() then
+    s.now_timer:stop()
+    s.now_timer:close()
+  end
+  s.now_timer = nil
+end
+
+--- Now-timer tick: redraw the week/day view when the current time slot (or date) moved since the last draw
+function M.tick_now(s)
+  if s.view == "month" or not (vim.api.nvim_win_is_valid(s.win) and vim.api.nvim_win_get_buf(s.win) == s.buf) then
+    return
+  end
+  local tz = require("calendric.tz")
+  if now_key(s, (tz.to_local(tz.local_zone(), os.time()))) ~= s.now_key then
+    M.draw(s)
+  end
+end
+
 --- Full redraw (text + highlight extmarks), then update the virtual cursor.
 --- Keeps the viewport's top week; on the first draw, or if the top week is not in the new buffer, puts the first week of the cursor's month at the top.
 --- Month view: the top week goes on buffer line `at` (logical top), by default its current line (the current top line if it was not in
@@ -381,6 +407,7 @@ function M.draw(s, at)
   if s.view ~= "month" then
     return M.draw_grid(s)
   end
+  stop_now_timer(s)
   local opts = require("calendric.config").options
   local ws = opts.week_start
   vim.wo[s.win].winbar = ""
@@ -481,6 +508,7 @@ function M.draw_grid(s)
   forget_failed(s, s.view == "week" and wk or cj, s.view == "week" and wk + 6 or cj)
   ensure_years(s, s.view == "week" and wk or cj, s.view == "week" and wk + 6 or cj)
   local zone = tz.local_zone()
+  local now = (tz.to_local(zone, os.time()))
   if s.panel_day ~= cj then -- scroll the detail panel to the top when the date changes
     s.panel_day, s.panel_top = cj, 0
   end
@@ -507,7 +535,7 @@ function M.draw_grid(s)
     panel_top = s.panel_top,
     local_tz = zone,
     extra_timezones = opts.extra_timezones,
-    now = (tz.to_local(zone, os.time())),
+    now = now,
     hit = M.hit(s),
   }
   local r = (s.view == "week" and require("calendric.view.week") or require("calendric.view.day")).build(o)
@@ -536,6 +564,13 @@ function M.draw_grid(s)
     set_topline(s, top - 1)
   end
   s.grid_key = grid_key(s)
+  s.now_key = now_key(s, now)
+  if not s.now_timer then -- keep the current time slot moving while the week/day view stays open (no cursor movement needed)
+    s.now_timer = vim.uv.new_timer()
+    s.now_timer:start(M.NOW_TICK_MS, M.NOW_TICK_MS, vim.schedule_wrap(function()
+      M.tick_now(s)
+    end))
+  end
   M.place_cursor(s)
 end
 
@@ -866,6 +901,7 @@ function M.detach(s)
     s.timer:stop()
     s.timer:close()
   end
+  stop_now_timer(s)
 end
 
 return M

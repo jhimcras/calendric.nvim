@@ -173,6 +173,40 @@ T["week view: display time range extension, current time slot, weekend hiding"] 
   eq(r.locate(date.ymd(2026, 11, 7), 600), nil)
 end
 
+T["current time slot over events: event colors kept, CalendricNowEvent overlay (day/week views)"] = function()
+  local function hls_at(r, row, group)
+    local out = {}
+    for _, h in ipairs(r.hls) do
+      if h.row == row and h.group == group then
+        out[#out + 1] = h
+      end
+    end
+    return out
+  end
+  -- Day view, now over overlapping events (lanes side by side): overlay over the whole cell, event colors stay
+  local r = build(day, { now = (tz.parse_stamp("2026-11-04T10:15")) })
+  local p = r.locate(date.ymd(2026, 11, 4), 600)
+  local ov = hls_at(r, p.row, "CalendricNowEvent")
+  eq(#ov, 1)
+  eq({ ov[1].col, ov[1].end_col }, { p.col, p.end_col })
+  eq(#hls_at(r, p.row, "CalendricEvent"), 2) -- both lanes keep the event background
+  eq(#hls_at(r, p.row, "CalendricNowSlot"), 0)
+  -- Day view, now in a slot without events: background as before, no overlay
+  r = build(day, { now = (tz.parse_stamp("2026-11-04T15:20")) })
+  p = r.locate(date.ymd(2026, 11, 4), 900)
+  eq(#hls_at(r, p.row, "CalendricNowSlot"), 1)
+  eq(#rows_of(r, "CalendricNowEvent"), 0)
+  -- Week view, now over a single event in today's column (other columns untouched)
+  r = build(week, { now = (tz.parse_stamp("2026-11-06T13:40")), today = date.ymd(2026, 11, 6) })
+  p = r.locate(date.ymd(2026, 11, 6), 780)
+  ov = hls_at(r, p.row, "CalendricNowEvent")
+  eq(#ov, 1)
+  eq({ ov[1].col, ov[1].end_col }, { p.col, p.end_col })
+  eq(#hls_at(r, p.row, "CalendricEvent"), 1)
+  eq(#rows_of(r, "CalendricNowEvent"), 1)
+  eq(#rows_of(r, "CalendricNowSlot"), 0)
+end
+
 T["week view: event_idx selection cycles through overlaps"] = function()
   local m = model.new({ display_tz = "Asia/Seoul" })
   local r, o = build(week)
