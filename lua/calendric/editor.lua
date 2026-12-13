@@ -249,6 +249,10 @@ function M.apply(base, f, local_tz)
   local ev = vim.deepcopy(base)
   ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
   ev.location, ev.color, ev.tags, ev.desc = f.location, f.color, f.tags, f.desc
+  -- A location with line breaks is shown on one line; keep the original when that line was left unchanged
+  if type(base.location) == "string" and f.location == require("calendric.view.layout").oneline(base.location) then
+    ev.location = base.location
+  end
   ev.rrule = f.rrule
   ev.skip_weekend = f.skip_weekend
   ev.done = f.done

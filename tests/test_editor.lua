@@ -40,6 +40,14 @@ T["location: round trip verbatim (` # `, commas, backslashes), empty means none,
   eq(editor.apply(with, assert(editor.parse(lines)), "Asia/Seoul").location, nil)
   -- An externally written location with line breaks is one line in the edit buffer
   eq(editor.serialize(H.event({ start = "2026-11-02", location = "A\nB" }))[4], "location: A B")
+  -- Editing another field keeps the line breaks; editing the location line itself replaces it
+  local ml = H.event({ start = "2026-11-02", location = "Building A\nRoom 410", calendar = "default" })
+  local ml_lines = editor.serialize(ml)
+  ml_lines[1] = "title: Site visit revised"
+  local got = editor.apply(ml, assert(editor.parse(ml_lines)), "Asia/Seoul")
+  eq({ got.title, got.location }, { "Site visit revised", "Building A\nRoom 410" })
+  ml_lines[4] = "location: Building B Room 410"
+  eq(editor.apply(ml, assert(editor.parse(ml_lines)), "Asia/Seoul").location, "Building B Room 410")
 end
 
 T["round trip: calendar names with non-ASCII, spaces, dots"] = function()
