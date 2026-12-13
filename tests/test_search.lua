@@ -304,6 +304,20 @@ T["match highlight (CalendricSearch) and clearing with :nohlsearch"] = function(
   child.stop()
 end
 
+T["match highlight follows 'ignorecase' changed during a search (n redraws it)"] = function()
+  start({ { id = "A", title = "Alpha", start = "2026-11-25", updated = "x" }, { id = "B", title = "alpha", start = "2026-11-26", updated = "x" } })
+  child.lua([[vim.o.ignorecase, vim.o.smartcase = false, false]])
+  child.lua([[_G.input = "Alpha"]])
+  child.type_keys("/")
+  eq(cur(), "2026-11-25")
+  eq(search_marks(), 1) -- case-sensitive: Alpha only
+  child.lua([[vim.o.ignorecase = true]])
+  child.type_keys("n")
+  eq(cur(), "2026-11-26")
+  eq(search_marks(), 2) -- the event n arrived at is highlighted too
+  child.stop()
+end
+
 T[":Calendric search → quickfix"] = function()
   start({ { id = "B", title = "점심 회의", start = "2026-11-10", updated = "x" } })
   child.cmd("Calendric search 회의")

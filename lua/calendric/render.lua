@@ -479,13 +479,16 @@ function M.draw(s, at)
   M.place_cursor(s)
 end
 
---- Search match highlight function (nil after `:nohlsearch`)
+--- Search match highlight function (nil after `:nohlsearch`). Compiled at each draw so it follows the current
+--- 'ignorecase'/'smartcase' like n/N; s.hl_ic records the case mode drawn
 function M.hit(s)
   s.hl_on = s.search ~= nil and vim.v.hlsearch == 1
   if s.hl_on then
     local search = require("calendric.search")
+    local match
+    match, s.hl_ic = search.compile(s.search.pattern)
     return function(ev)
-      return search.matches(s.search.match, ev)
+      return search.matches(match, ev)
     end
   end
 end

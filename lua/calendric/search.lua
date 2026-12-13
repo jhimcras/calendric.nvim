@@ -9,19 +9,19 @@ local function has_upper(pattern)
   return vim.fn.tolower(p) ~= p
 end
 
---- Pattern -> match(text) -> boolean. Falls back to substring search if the vim regex is invalid.
+--- Pattern -> match(text) -> boolean, ignore-case flag in effect. Falls back to substring search if the vim regex is invalid.
 function M.compile(pattern)
   local ic = vim.o.ignorecase and not (vim.o.smartcase and has_upper(pattern))
   local ok, re = pcall(vim.regex, (ic and "\\c" or "\\C") .. pattern)
   if ok then
     return function(text)
       return re:match_str(text) ~= nil
-    end
+    end, ic
   end
   local needle = ic and pattern:lower() or pattern
   return function(text)
     return (ic and text:lower() or text):find(needle, 1, true) ~= nil
-  end
+  end, ic
 end
 
 --- Whether any of the event's title/location/description/tags matches

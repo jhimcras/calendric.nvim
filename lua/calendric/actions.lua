@@ -1416,6 +1416,8 @@ local function search_step(s, dir, redraw)
   end
   local search = require("calendric.search")
   local matches = search.find(s.store, s.model, s.search.pattern)
+  -- 'ignorecase'/'smartcase' changed since the highlight was drawn: redraw it with the current case mode
+  redraw = redraw or (s.hl_on and select(2, search.compile(s.search.pattern)) ~= s.hl_ic)
   local j = search.step(s.model, matches, require("calendric.cursor").jdn(s.cursor), dir)
   if not j then
     if redraw then
@@ -1428,7 +1430,7 @@ end
 
 -- Start a search: store the pattern (highlight on), then go to the first match
 local function start_search(s, pattern, dir)
-  s.search = { pattern = pattern, dir = dir, match = require("calendric.search").compile(pattern) }
+  s.search = { pattern = pattern, dir = dir }
   pcall(function()
     vim.v.hlsearch = 1
   end)
@@ -1488,7 +1490,7 @@ function M.search_quickfix(pattern)
     end
   end
   vim.fn.setqflist({}, " ", { title = "Calendric: " .. pattern, items = items })
-  s.search = { pattern = pattern, dir = 1, match = search.compile(pattern) }
+  s.search = { pattern = pattern, dir = 1 }
   pcall(function()
     vim.v.hlsearch = 1
   end)
