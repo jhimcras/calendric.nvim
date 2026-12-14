@@ -533,15 +533,17 @@ local function before(a, b)
   return false
 end
 
--- First day the event is visible (excluding exception dates; with weekends hidden in the week view, the day after the weekend). Multi-day events in the week view stop only on this day
+-- First day the event is visible (excluding exception dates; with weekends hidden in the week view, the first shown
+-- weekday, nil if none). Multi-day events in the week view stop only on this day
 local function first_shown(s, ev)
   local hide = s.view == "week" and require("calendric.config").options.hide_weekend
   local info = s.model.info[ev.id]
-  local d = info.fs or info.s
-  while hide and date.is_weekend(d) do
+  local d, last = info.fs or info.s, info.fe or info.e
+  -- after a hidden weekend, the next weekday can itself be an exception date
+  while d <= last and hide and (date.is_weekend(d) or not vim.tbl_contains(s.model.by_day[d] or {}, ev)) do
     d = d + 1
   end
-  return d
+  return d <= last and d or nil
 end
 
 -- Whether to stop at the event on day j: the day view stops at every event visible that day, the week view only on the event's first visible day

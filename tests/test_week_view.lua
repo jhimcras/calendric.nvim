@@ -1276,6 +1276,26 @@ T["week view ]e: a multi-day all-day event whose start date is an exception date
   child.stop()
 end
 
+T["week view ]e: with weekends hidden, an event starting on a weekend whose Monday is an exception date stops on Tuesday"] = function()
+  local X = { id = "X", title = "SpanProbe", start = "2026-11-28", ["end"] = "2026-12-02", exdate = { "2026-11-30" } }
+  start("{ hide_weekend = true }", { X })
+  child.cmd("Calendric goto 2026-11-27")
+  child.type_keys("gw", "]e")
+  eq(at(), { "2026-12-01", vim.NIL, vim.NIL, 1 })
+  child.stop()
+  start("{}", { X }) -- weekends shown: the start date
+  child.cmd("Calendric goto 2026-11-27")
+  child.type_keys("gw", "]e")
+  eq(at(), { "2026-11-28", vim.NIL, vim.NIL, 1 })
+  child.stop()
+  X.exdate = nil -- weekends hidden, no exception: Monday
+  start("{ hide_weekend = true }", { X })
+  child.cmd("Calendric goto 2026-11-27")
+  child.type_keys("gw", "]e")
+  eq(at(), { "2026-11-30", vim.NIL, vim.NIL, 1 })
+  child.stop()
+end
+
 T["]e/[e: no-op without events, no-op in the month view, redefinable/disableable via keymaps"] = function()
   start("{}")
   child.type_keys("gw")
