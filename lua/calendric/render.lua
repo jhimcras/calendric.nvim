@@ -482,7 +482,12 @@ end
 --- Search match highlight function (nil after `:nohlsearch`). Compiled at each draw so it follows the current
 --- 'ignorecase'/'smartcase' like n/N; s.hl_ic records the case mode drawn
 function M.hit(s)
-  s.hl_on = s.search ~= nil and vim.v.hlsearch == 1
+  -- Remember a :nohlsearch seen by the calendar so a later search in another buffer (which turns v:hlsearch back on)
+  -- does not bring back the cleared calendar highlight; a new calendar search replaces s.search
+  if s.search and vim.v.hlsearch == 0 then
+    s.search.cleared = true
+  end
+  s.hl_on = s.search ~= nil and not s.search.cleared and vim.v.hlsearch == 1
   if s.hl_on then
     local search = require("calendric.search")
     local match

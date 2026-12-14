@@ -304,6 +304,31 @@ T["match highlight (CalendricSearch) and clearing with :nohlsearch"] = function(
   child.stop()
 end
 
+T["cleared highlight stays off after a search in another buffer; a new calendar search shows it again"] = function()
+  start({ { id = "B", title = "점심 회의", start = "2026-11-24", updated = "x" } })
+  child.lua([[_G.input = "회의"]])
+  child.type_keys("/")
+  assert(search_marks() >= 2)
+  child.type_keys(":nohlsearch<CR>")
+  child.lua([[vim.wait(100)]])
+  eq(search_marks(), 0)
+  local cal = child.api.nvim_get_current_win()
+  child.cmd("vnew")
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "start", "TextNeedle" })
+  child.type_keys("/TextNeedle<CR>")
+  eq(child.v.hlsearch, 1)
+  child.cmd("close")
+  child.api.nvim_set_current_win(cal)
+  child.lua([[require("calendric.render").draw(require("calendric").session)]])
+  eq(search_marks(), 0)
+  child.type_keys("gw")
+  eq(search_marks(), 0)
+  child.type_keys("gm")
+  child.type_keys("/")
+  assert(search_marks() >= 1) -- the next match (2027-06-15) is highlighted again
+  child.stop()
+end
+
 T["match highlight follows 'ignorecase' changed during a search (n redraws it)"] = function()
   start({ { id = "A", title = "Alpha", start = "2026-11-25", updated = "x" }, { id = "B", title = "alpha", start = "2026-11-26", updated = "x" } })
   child.lua([[vim.o.ignorecase, vim.o.smartcase = false, false]])
