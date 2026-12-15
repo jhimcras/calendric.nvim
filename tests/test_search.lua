@@ -232,11 +232,11 @@ end
 -- ===== Session =====
 local child = MiniTest.new_child_neovim()
 
-local function start(preload)
+local function start(preload, recurring)
   local dir = H.tmpdir()
   H.write(dir .. "/default/2026.json", vim.json.encode({ version = 1, year = 2026, events = preload or {} }))
   H.write(dir .. "/default/2027.json", vim.json.encode({ version = 1, year = 2027, events = { { id = "Z", title = "회의 먼 미래", start = "2027-06-15", updated = "x" } } }))
-  H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = { { id = "R", title = "주간 회의", start = "2026-11-04", rrule = "FREQ=WEEKLY;COUNT=4", updated = "x" } } }))
+  H.write(dir .. "/default/recurring.json", vim.json.encode({ version = 1, events = recurring or { { id = "R", title = "주간 회의", start = "2026-11-04", rrule = "FREQ=WEEKLY;COUNT=4", updated = "x" } } }))
   child.restart({ "-u", "tests/minimal_init.lua" })
   child.lua(string.format([[
     local date = require("calendric.date")
@@ -253,6 +253,16 @@ end
 
 local function cur()
   return child.lua_get([[require("calendric").session.cursor.date]])
+end
+
+T["/ N: wraps to the last sparse occurrence of an UNTIL recurrence"] = function()
+  start(nil, { { id = "R", title = "CycleAudit", start = "2026-12-16", rrule = "FREQ=YEARLY;INTERVAL=12;UNTIL=20601231", updated = "x" } })
+  child.lua([[_G.input = "CycleAudit"]])
+  child.type_keys("/")
+  eq(cur(), "2026-12-16")
+  child.type_keys("N")
+  eq(cur(), "2050-12-16")
+  child.stop()
 end
 
 local function search_marks()

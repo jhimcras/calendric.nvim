@@ -106,6 +106,15 @@ T["last: COUNT expands past 10 years; skips EXDATE; never-matching rule ends"] =
   eq(recur.last(rec("2026-01-01", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=3")), nil)
 end
 
+T["last: UNTIL finds sparse occurrences more than 10 years before the cutoff"] = function()
+  local ev = rec("2026-12-16", "FREQ=YEARLY;INTERVAL=12;UNTIL=20601231")
+  eq(recur.last(ev), date.ymd(2050, 12, 16))
+  ev.exdate = { "2050-12-16" }
+  eq(recur.last(ev), date.ymd(2038, 12, 16))
+  ev.exdate = { "2026-12-16", "2038-12-16", "2050-12-16" }
+  eq(recur.last(ev), nil)
+end
+
 T["an override occurrence replaces the master occurrence"] = function()
   local m = model.new()
   m:add(rec("2026-11-04", "FREQ=WEEKLY;COUNT=3", { exdate = { "2026-11-11" } }))

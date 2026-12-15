@@ -346,7 +346,7 @@ function M.nearest(ev, after, dir)
 end
 
 --- Start date (JDN) of the last occurrence of a finite recurrence (COUNT/UNTIL) | nil. nil for an infinite recurrence.
---- COUNT expands all count occurrences from the start; UNTIL searches only within the 10 years before it.
+--- COUNT expands from the start; UNTIL searches backward in growing ranges down to the start.
 function M.last(ev)
   local r = M.parse(ev.rrule or "")
   local d0 = date.parse_iso(ev.start or "")
@@ -356,9 +356,15 @@ function M.last(ev)
   if not r.until_ then
     return M.expand(ev, d0, math.huge, { last = true })
   end
-  local hi = r.until_.jdn
-  local list = M.expand(ev, math.max(d0, hi - WINDOW), hi)
-  return list[1] and date.parse_iso(list[#list].start) or nil
+  local hi, width = r.until_.jdn, 128
+  while hi >= d0 do
+    local lo = math.max(d0, hi - width + 1)
+    local list = M.expand(ev, lo, hi)
+    if #list > 0 then
+      return date.parse_iso(list[#list].start)
+    end
+    hi, width = lo - 1, width * 4
+  end
 end
 
 --- Change KEY in an rrule string (val=nil removes it)
