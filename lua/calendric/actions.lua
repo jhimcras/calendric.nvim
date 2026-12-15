@@ -638,8 +638,24 @@ local function shift_event(s, ev, new, n, dm)
   local dtz = s.model.display_tz
   if dtz and ev.tz and ev.tz ~= dtz and ev.start:find("T", 1, true) then
     local tz = require("calendric.tz")
-    new.start = tz.convert(shift_stamp(ds, n, dm), dtz, ev.tz) or shift_stamp(ev.start, n, dm)
-    new["end"] = ev["end"] and (tz.convert(shift_stamp(de, n, dm), dtz, ev.tz) or shift_stamp(ev["end"], n, dm)) or nil
+    local target_start = shift_stamp(ds, n, dm)
+    local target_end = ev["end"] and shift_stamp(de, n, dm)
+    local start = tz.convert(target_start, dtz, ev.tz)
+    local finish = target_end and tz.convert(target_end, dtz, ev.tz)
+    new.start = start or shift_stamp(ev.start, n, dm)
+    new["end"] = ev["end"] and (finish or shift_stamp(ev["end"], n, dm)) or nil
+    if (not ev.rrule or ev._occ) and start and (not target_end or finish) then
+      local function loses_instant(target)
+        local utc = tz.to_utc(dtz, (tz.parse_stamp(target)))
+        return tz.to_utc(ev.tz, (tz.to_local(ev.tz, utc))) ~= utc
+      end
+      -- The later occurrence of a repeated wall-clock time cannot be stored in ev.tz.
+      if loses_instant(target_start) or (target_end and loses_instant(target_end)) then
+        new.tz = "UTC"
+        new.start = tz.convert(target_start, dtz, new.tz)
+        new["end"] = target_end and tz.convert(target_end, dtz, new.tz)
+      end
+    end
   else
     new.start = shift_stamp(ev.start, n, dm)
     new["end"] = ev["end"] and shift_stamp(ev["end"], n, dm) or nil

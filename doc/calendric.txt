@@ -291,6 +291,8 @@ any number of times with `p`.
   - Taken from a week/day view time slot and pasted on a time slot, the time
     moves too (timed events deleted with `x` move regardless of the view
     they were taken in). Otherwise the original time is kept.
+    A standalone copy is stored in UTC if the event's time zone would
+    resolve its pasted time to a different instant during a DST overlap.
   - Added as new events in the same calendar. Events of read-only calendars
     go to the default calendar, and occurrences of recurring events become
     regular, non-recurring events (without `skip_weekend`, so they also show

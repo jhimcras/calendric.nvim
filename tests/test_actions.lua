@@ -935,6 +935,40 @@ T["paste: an event in another time zone across a DST boundary also lands on the 
   child.stop()
 end
 
+T["paste: the second occurrence of a repeated time keeps the displayed start and end"] = function()
+  local dir = start("{}", {
+    { id = "A", title = "a", start = "2026-10-31T02:45", ["end"] = "2026-10-31T03:00", tz = "America/New_York" },
+  })
+  child.cmd("Calendric goto 2026-10-31")
+  child.type_keys("v", "y", "l", "p")
+  child.cmd("Calendric goto 2026-11-02")
+  child.type_keys("p")
+  local function spans()
+    return child.lua_get([[(function()
+      local s, spans = require("calendric").session, {}
+      for _, e in pairs(s.model.events) do
+        local _, _, _, _, ds, de = s.model:span(e)
+        spans[ds] = { de, e.tz, e.start }
+      end
+      return spans
+    end)()]])
+  end
+  local expected = {
+    ["2026-10-31T15:45"] = { "2026-10-31T16:00", "America/New_York", "2026-10-31T02:45" },
+    ["2026-11-01T15:45"] = { "2026-11-01T16:00", "UTC", "2026-11-01T06:45" },
+    ["2026-11-02T15:45"] = { "2026-11-02T16:00", "America/New_York", "2026-11-02T01:45" },
+  }
+  eq(spans(), expected)
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("Calendric")
+    vim.cmd("Calendric goto 2026-11-02")
+  ]], dir))
+  eq(spans(), expected)
+  child.stop()
+end
+
 T["paste: events deleted with d move with p, y copies (one undo)"] = function()
   start("{}", {
     { id = "A", title = "a", start = "2026-11-24" },
