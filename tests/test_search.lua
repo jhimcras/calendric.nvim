@@ -265,6 +265,19 @@ T["/ N: wraps to the last sparse occurrence of an UNTIL recurrence"] = function(
   child.stop()
 end
 
+T["/ N: wraps to the last local occurrence of a UTC UNTIL recurrence"] = function()
+  start({ { id = "A", title = "Midnight", start = "2026-12-16", updated = "x" } }, {
+    { id = "R", title = "Midnight", start = "2026-12-17T00:00", tz = "Asia/Seoul",
+      rrule = "FREQ=DAILY;UNTIL=20261216T160000Z", updated = "x" },
+  })
+  child.lua([[_G.input = "Midnight"]])
+  child.type_keys("/")
+  eq(cur(), "2026-12-16")
+  child.type_keys("N")
+  eq(cur(), "2026-12-17")
+  child.stop()
+end
+
 local function search_marks()
   local ns = child.api.nvim_create_namespace("calendric")
   local n = 0

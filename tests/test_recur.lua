@@ -115,6 +115,13 @@ T["last: UNTIL finds sparse occurrences more than 10 years before the cutoff"] =
   eq(recur.last(ev), nil)
 end
 
+T["last: UTC UNTIL includes valid starts on the following local date"] = function()
+  local ev = rec("2026-12-16T00:00", "FREQ=DAILY;UNTIL=20261216T160000Z", { tz = "Asia/Seoul" })
+  eq(recur.last(ev), date.ymd(2026, 12, 17))
+  ev.rrule = "FREQ=DAILY;UNTIL=20261216T145959Z"
+  eq(recur.last(ev), date.ymd(2026, 12, 16))
+end
+
 T["an override occurrence replaces the master occurrence"] = function()
   local m = model.new()
   m:add(rec("2026-11-04", "FREQ=WEEKLY;COUNT=3", { exdate = { "2026-11-11" } }))

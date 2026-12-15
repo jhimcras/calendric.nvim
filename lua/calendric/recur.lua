@@ -356,7 +356,8 @@ function M.last(ev)
   if not r.until_ then
     return M.expand(ev, d0, math.huge, { last = true })
   end
-  local hi, width = r.until_.jdn, 128
+  -- A UTC cutoff can include starts on the following local date; expand checks the exact instant.
+  local hi, width = r.until_.jdn + (r.until_.utc and 1 or 0), 128
   while hi >= d0 do
     local lo = math.max(d0, hi - width + 1)
     local list = M.expand(ev, lo, hi)
