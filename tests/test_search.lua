@@ -190,7 +190,7 @@ T["step: recurring occurrences go to the date in the display time zone"] = funct
   eq(step(ev, "2026-12-03", 1), "2026-12-04")
 end
 
-T["step: finds distant occurrences within the 10-year range"] = function()
+T["step: finds distant occurrences"] = function()
   local m = model.new()
   local function step(ev, from, dir)
     return date.format(search.step(m, { ev }, date.parse_iso(from), dir))
@@ -198,12 +198,35 @@ T["step: finds distant occurrences within the 10-year range"] = function()
   local ev = H.event({ id = "Y", title = "Yearneedle", start = "2026-12-04", rrule = "FREQ=YEARLY" })
   eq(step(ev, "2026-12-04", 1), "2027-12-04")
   eq(step(ev, "2027-12-04", -1), "2026-12-04")
-  ev.rrule = "FREQ=YEARLY;INTERVAL=10" -- 3653 days later: within range
+  ev.rrule = "FREQ=YEARLY;INTERVAL=10" -- 3653 days later
   eq(step(ev, "2026-12-04", 1), "2036-12-04")
   eq(step(ev, "2036-12-04", -1), "2026-12-04")
-  ev.rrule = "FREQ=YEARLY;INTERVAL=11" -- 4018 days later: out of range, so wraps around
-  eq(step(ev, "2026-12-04", 1), "2026-12-04")
-  eq(step(ev, "2037-12-04", -1), "2026-12-04") -- endless recurrence: start date
+  ev.rrule = "FREQ=YEARLY;INTERVAL=11" -- 4018 days later: beyond 10 years too
+  eq(step(ev, "2026-12-04", 1), "2037-12-04")
+  eq(step(ev, "2037-12-04", -1), "2026-12-04")
+  ev.rrule = "FREQ=YEARLY;INTERVAL=100;BYMONTH=2;BYMONTHDAY=29" -- leap day only every 400 years (2400 after 2000)
+  ev.start = "2000-02-29"
+  eq(step(ev, "2000-02-29", 1), "2400-02-29")
+  eq(step(ev, "2400-02-29", -1), "2000-02-29")
+  ev.rrule = "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30" -- never occurs: no date even after searching the whole cycle
+  eq(search.step(m, { ev }, date.parse_iso("2000-01-01"), 1), nil)
+end
+
+T["step: next occurrence of a 12-year recurrence (FB-20261215-02)"] = function()
+  local m = model.new()
+  local function step(ev, from, dir)
+    return date.format(search.step(m, { ev }, date.parse_iso(from), dir))
+  end
+  local ev = H.event({ id = "cycle-audit", title = "CycleAudit", start = "2026-12-16", rrule = "FREQ=YEARLY;INTERVAL=12;COUNT=2" })
+  eq(step(ev, "2026-12-15", 1), "2026-12-16")
+  eq(step(ev, "2026-12-16", 1), "2038-12-16")
+  eq(step(ev, "2038-12-16", 1), "2026-12-16") -- wrap after the last occurrence
+  eq(step(ev, "2038-12-16", -1), "2026-12-16")
+  eq(step(ev, "2026-12-16", -1), "2038-12-16") -- backward wrap: last occurrence
+  ev.rrule = "FREQ=YEARLY;INTERVAL=12;UNTIL=20381231"
+  eq(step(ev, "2026-12-16", 1), "2038-12-16")
+  ev.rrule = "FREQ=YEARLY;INTERVAL=2;COUNT=2"
+  eq(step(ev, "2026-12-16", 1), "2028-12-16")
 end
 
 -- ===== Session =====

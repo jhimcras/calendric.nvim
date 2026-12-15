@@ -1,4 +1,5 @@
 -- Event search (§4.4): match title/location/description/tags with a vim regex (respects 'ignorecase'/'smartcase')
+local date = require("calendric.date")
 local recur = require("calendric.recur")
 
 local M = {}
@@ -37,14 +38,42 @@ function M.matches(match, ev)
   return false
 end
 
+--- Days past `after` (JDN) that must be expanded to cover every occurrence that can still be the next (dir=1)/previous (dir=-1) one | nil if none.
+--- Backward: down to the start date. Forward: up to the last occurrence of a finite recurrence; an endless one repeats with the
+--- 400-year calendar cycle (146097 days per INTERVAL period unit), so a cycle past the start date/last EXDATE holds an occurrence if any exists.
+--- One day of slack on each side since the time zone difference can shift a date a day.
+local function reach(ev, after, dir)
+  local r, d0 = recur.parse(ev.rrule or ""), date.parse_iso(ev.start or "")
+  if not (r and d0) then
+    return nil
+  end
+  local w
+  if dir < 0 then
+    w = after - d0 + 2
+  elseif r.until_ then
+    w = r.until_.jdn - after + 2
+  elseif r.count then
+    local last = recur.last(ev)
+    w = last and last - after + 2
+  else
+    local base = math.max(after, d0)
+    for _, x in ipairs(ev.exdate or {}) do
+      base = math.max(base, date.parse_iso(x:sub(1, 10)) or base)
+    end
+    w = base - after + 146097 * r.interval + 2
+  end
+  return w and w > 0 and w or nil
+end
+
 --- Day actually shown for the next (dir=1)/previous (dir=-1) occurrence of a recurring event after `after` (JDN) (honors weekend/holiday skipping).
 --- For a multi-day occurrence, the first shown day. Dates use the display time zone like the month view (model:span).
---- Searches only within a 10-year range (original dates are expanded with one day of slack since the time zone difference can shift them a day). nil if none.
---- Expands the nearest range first and widens only when nothing is found (occurrences of a narrow range equal the near end of a wide range's list).
+--- Original dates are expanded with one day of slack since the time zone difference can shift them a day. nil if none.
+--- Expands the nearest range first and widens only when nothing is found (occurrences of a narrow range equal the near end of a wide range's list),
+--- up to the range that can still hold an occurrence (reach).
 local function nearest_shown(model, ev, after, dir)
-  local w = 32
+  local w, limit = 32, nil
   while true do
-    w = math.min(w * 4, 3660)
+    w = math.min(w * 4, limit or math.huge)
     local list = dir > 0 and recur.expand(ev, after, after + w) or recur.expand(ev, after - w, after)
     local n = #list
     for i = 1, n do
@@ -61,7 +90,8 @@ local function nearest_shown(model, ev, after, dir)
         end
       end
     end
-    if w == 3660 then
+    limit = limit or reach(ev, after, dir)
+    if not limit or w >= limit then
       return nil
     end
   end
