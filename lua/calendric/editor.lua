@@ -249,6 +249,11 @@ function M.apply(base, f, local_tz)
   local ev = vim.deepcopy(base)
   ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
   ev.location, ev.color, ev.tags, ev.desc = f.location, f.color, f.tags, f.desc
+  -- Keep a multiline title when its one-line representation was left unchanged
+  if type(base.title) == "string" and base.title:find("[\r\n]")
+    and f.title == trim(require("calendric.view.layout").oneline(base.title)) then
+    ev.title = base.title
+  end
   -- A location with line breaks is shown on one line; keep the original when that line was left unchanged
   if type(base.location) == "string" and f.location == require("calendric.view.layout").oneline(base.location) then
     ev.location = base.location

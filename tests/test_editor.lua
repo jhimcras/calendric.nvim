@@ -23,6 +23,17 @@ T["round trip: timed event (with/without end time)"] = function()
   eq(editor.serialize(pt)[4], "time:  13:00")
 end
 
+T["editing another field preserves a multiline title"] = function()
+  local ev = H.event({ title = "A\nB", start = "2026-11-02" })
+  local lines = editor.serialize(ev)
+  eq(lines[1], "title: A B")
+  lines[4] = "location: Room 410"
+  local got = editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul")
+  eq({ got.title, got.location }, { "A\nB", "Room 410" })
+  lines[1] = "title: New title"
+  eq(editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul").title, "New title")
+end
+
 T["location: round trip verbatim (` # `, commas, backslashes), empty means none, line breaks shown on one line"] = function()
   for _, loc in ipairs({ "3층 회의실", "Room # 2, Bldg A", "C:\\share\\a" }) do
     local ev = H.event({ start = "2026-11-02T13:00", ["end"] = "2026-11-02T14:00", all_day = false, tz = "Asia/Seoul", location = loc, calendar = "default" })
