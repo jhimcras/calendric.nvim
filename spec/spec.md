@@ -234,6 +234,7 @@ require("calendric").setup({
   ```
 - `tags` are comma-separated; a comma inside a tag is written `\,` and a backslash `\\` (the same as iCalendar TEXT escaping).
 - `title`, `location`, and `calendar` values are read verbatim (` # ` is not treated as a comment). A value that contains a line break is shown folded onto one line.
+- Whitespace around a typed `location` or tag is dropped, but a stored `location` or tag left unchanged in the edit buffer keeps its original whitespace.
 - Quick add: `:Calendric add 2026-11-02..05 13:00 IMPJ-2732 Munich issue`
 - Delete: a confirmation prompt (can be turned off). If a cell has several events, the selected event (§4.2 `<Tab>`) or `vim.ui.select` decides.
 - Undo: reverts the last N changes (`u`), limited to the session's memory.

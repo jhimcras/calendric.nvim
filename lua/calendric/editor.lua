@@ -254,10 +254,20 @@ function M.apply(base, f, local_tz)
     and f.title == trim(require("calendric.view.layout").oneline(base.title)) then
     ev.title = base.title
   end
-  -- A location with line breaks is shown on one line; keep the original when that line was left unchanged
-  if type(base.location) == "string" and f.location == require("calendric.view.layout").oneline(base.location) then
+  -- The edit buffer folds line breaks in a location and trims its ends; keep the original when the line was left unchanged
+  if type(base.location) == "string" and (f.location or "") == trim(require("calendric.view.layout").oneline(base.location)) then
     ev.location = base.location
   end
+  -- Parsing trims tags; a tag left unchanged keeps its original surrounding whitespace
+  local originals = {}
+  for _, t in ipairs(base.tags or {}) do
+    local key = trim(t)
+    originals[key] = originals[key] or {}
+    table.insert(originals[key], t)
+  end
+  ev.tags = f.tags and vim.tbl_map(function(t)
+    return originals[t] and table.remove(originals[t], 1) or t
+  end, f.tags)
   ev.rrule = f.rrule
   ev.skip_weekend = f.skip_weekend
   ev.done = f.done

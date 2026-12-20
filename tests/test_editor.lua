@@ -111,6 +111,24 @@ T["# in tags is kept; only a whitespace-delimited # starts a comment"] = functio
   eq(roundtrip(ev), ev)
 end
 
+T["editing another field preserves whitespace around a location and tags"] = function()
+  local ev = H.event({ start = "2026-11-02", location = " Room 204 ", tags = { " Sales EMEA ", "work", "\tx, y ", "work " }, calendar = "default" })
+  local lines = editor.serialize(ev)
+  lines[1] = "title: Beta"
+  local want = vim.deepcopy(ev)
+  want.title = "Beta"
+  eq(editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul"), want)
+  -- Edited values are trimmed as usual; the other tags keep their whitespace
+  lines[4] = "location:  Room 205 "
+  lines[6] = "tags:  Sales EMEA,  new , x\\, y"
+  local got = editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul")
+  eq({ got.location, got.tags }, { "Room 205", { " Sales EMEA ", "new", "\tx, y " } })
+  -- Clearing the lines removes the values
+  lines[4], lines[6] = "location: ", "tags: "
+  got = editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul")
+  eq({ got.location, got.tags }, { nil, nil })
+end
+
 T["tags: a comma or backslash inside a tag survives the edit buffer"] = function()
   local ev = H.event({ tags = { "Sales, EMEA", "review", "a\\b", "x\\" }, calendar = "default" })
   eq(roundtrip(ev), ev)
