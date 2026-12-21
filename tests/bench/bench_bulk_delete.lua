@@ -23,10 +23,22 @@ end
 
 local MEASURE = [[
   local s = require("calendric").session
+  local path = s.store:path("default", 2026)
+  local rename = vim.uv.fs_rename
+  local writes = 0
+  vim.uv.fs_rename = function(from, to)
+    if to == path then
+      writes = writes + 1
+    end
+    return rename(from, to)
+  end
   local function time(keys)
+    writes = 0
     local t0 = vim.uv.hrtime()
     vim.api.nvim_feedkeys(vim.keycode(keys), "xt", false)
-    return (vim.uv.hrtime() - t0) / 1e6
+    local elapsed = (vim.uv.hrtime() - t0) / 1e6
+    assert(writes == 1, string.format("%s replaced the year file %d times", keys, writes))
+    return elapsed
   end
   local r = {}
   r.delete = time("dd")
@@ -35,6 +47,7 @@ local MEASURE = [[
   r.back = vim.tbl_count(s.model.events)
   r.redo = time("<C-r>")
   r.left2 = vim.tbl_count(s.model.events)
+  vim.uv.fs_rename = rename
   return r
 ]]
 
@@ -57,13 +70,17 @@ local function measure(n)
 end
 
 T["deleting 1,000 events of a day (and u / <C-r>) takes < 1s and grows roughly linearly from 200"] = function()
-  local small, big = measure(200), measure(1000)
-  for _, k in ipairs({ "delete", "undo", "redo" }) do
-    assert(big[k] < LIMIT_MS, string.format("%s of 1000 events took %.0fms >= %dms", k, big[k], LIMIT_MS))
+  local ratios = {}
+  for i = 1, 3 do
+    local small, big = measure(200), measure(1000)
+    for _, k in ipairs({ "delete", "undo", "redo" }) do
+      assert(big[k] < LIMIT_MS, string.format("%s of 1000 events took %.0fms >= %dms", k, big[k], LIMIT_MS))
+    end
+    ratios[i] = big.delete / math.max(small.delete, 1)
   end
-  -- Quadratic growth would make 5x the events take ~25x as long; allow generous noise above linear
-  local ratio = big.delete / math.max(small.delete, 1)
-  assert(ratio < 12, string.format("1000/200 delete time ratio %.1f (not roughly linear)", ratio))
+  -- A single slow sample should not mask the scaling of the other pairs.
+  table.sort(ratios)
+  assert(ratios[2] < 12, string.format("median 1000/200 delete time ratio %.1f (expected < 12)", ratios[2]))
 end
 
 return T
