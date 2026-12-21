@@ -34,6 +34,14 @@ T["editing another field preserves a multiline title"] = function()
   eq(editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul").title, "New title")
 end
 
+T["editing another field preserves surrounding title whitespace"] = function()
+  local ev = H.event({ title = " Alpha ", start = "2026-11-02" })
+  local lines = editor.serialize(ev)
+  lines[4] = "location: Room 410"
+  local got = editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul")
+  eq({ got.title, got.location }, { " Alpha ", "Room 410" })
+end
+
 T["location: round trip verbatim (` # `, commas, backslashes), empty means none, line breaks shown on one line"] = function()
   for _, loc in ipairs({ "3층 회의실", "Room # 2, Bldg A", "C:\\share\\a" }) do
     local ev = H.event({ start = "2026-11-02T13:00", ["end"] = "2026-11-02T14:00", all_day = false, tz = "Asia/Seoul", location = loc, calendar = "default" })
@@ -308,11 +316,11 @@ T["even if external settings turn on cursorline at WinEnter/InsertLeave, the cal
     vim.cmd("only")
     vim.cmd("Calendric")
     vim.cmd("split | wincmd p")
-    vim.cmd("startinsert | stopinsert")
+    vim.api.nvim_exec_autocmds("InsertLeave", { buffer = 0 })
     local s = require("calendric").session
     _G.cal = { vim.wo[s.win].cursorline }
     local b, w = require("calendric.editor").open(s, nil)
-    vim.cmd("startinsert | stopinsert")
+    vim.api.nvim_exec_autocmds("InsertLeave", { buffer = 0 })
     _G.float_cl = vim.wo[w].cursorline
     vim.api.nvim_feedkeys("q", "x", false)
     _G.cal[2] = vim.wo[s.win].cursorline
