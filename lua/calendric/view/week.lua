@@ -101,11 +101,11 @@ end
 function M.build(opts)
   local model, cj = opts.model, require("calendric.cursor").jdn(opts.cursor)
   local header_at = M.stamp_utc(date.format(cj) .. "T12:00", opts.local_tz)
-  local days, items = opts.days, nil
+  local days, items, weekend = opts.days, nil, {}
   if not days then
     local wk = date.week_start(cj, opts.week_start)
     local w = model:week(wk, opts.hide_weekend, true)
-    days, items = {}, w.items
+    days, items, weekend = {}, w.items, w.weekend
     for i, off in ipairs(w.cols) do
       days[i] = wk + off
     end
@@ -442,13 +442,25 @@ function M.build(opts)
   for ci, j in ipairs(days) do
     local g = highlight.weekday_group(date.weekday(j))
     local label = j >= date.MIN_JDN and j <= date.MAX_JDN and (DAYS[date.weekday(j)] .. " " .. select(3, date.to_ymd(j))) or ""
-    label = layout.fit(label, widths[ci])
+    -- Events only on the hidden weekend: their count after the Friday date, in the longest form that fits
+    local extra
+    local n, rest = weekend[ci], widths[ci] - #label
+    for _, text in ipairs(n and { " +주말" .. n, " +" .. n, "+" .. n, "+" } or {}) do
+      if vim.fn.strdisplaywidth(text) <= rest then
+        extra = layout.fit(text, rest)
+        break
+      end
+    end
+    label = extra and label or layout.fit(label, widths[ci])
     if j == opts.today then
       -- Today: CalendricToday on the text only, so the underline does not extend into the padding
       local text = label:gsub("%s+$", "")
       header[#header + 1] = " %#CalendricToday#" .. text .. "%#CalendricHeader#" .. label:sub(#text + 1)
     else
       header[#header + 1] = (g and "%#" .. g .. "#" or "") .. " " .. label .. (g and "%#CalendricHeader#" or "")
+    end
+    if extra then
+      header[#header + 1] = "%#CalendricWeekend#" .. extra .. "%#CalendricHeader#"
     end
   end
   if panel and not opts.col_header then

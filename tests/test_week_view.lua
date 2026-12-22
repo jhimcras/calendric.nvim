@@ -1050,6 +1050,52 @@ T["weekend colors: Sat blue / Sun red in the week/day view headers"] = function(
   assert(day_header("2026-11-08"):find("%#CalendricSunday#Sun", 1, true))
 end
 
+T["week view: with weekends hidden, the Friday title counts the weekend-only events like the month view"] = function()
+  local events = {
+    ev("1", "sat", "2026-11-07"),
+    ev("2", "timed", "2026-11-08T10:00", "2026-11-08T11:00"),
+    ev("3", "both days", "2026-11-07", "2026-11-08"),
+    ev("4", "from friday", "2026-11-06", "2026-11-07"), -- shown on Friday
+    ev("5", "to monday", "2026-11-08", "2026-11-09"), -- shown on Monday
+  }
+  for _, ws in ipairs({ 0, 1 }) do
+    local function header(over, list)
+      local r, o = build(week, vim.tbl_extend("force", { hide_weekend = true, week_start = ws }, over or {}), list or events)
+      return r.header, o
+    end
+    local h, o = header()
+    assert(h:find(" Fri 6%#CalendricWeekend# +주말3 ", 1, true))
+    eq(vim.tbl_count(o.model:week(date.week_start(date.ymd(2026, 11, 4), ws), true).weekend), 1)
+    eq(select(2, h:gsub("CalendricWeekend", "")), 1)
+    h = header({ today = date.ymd(2026, 11, 6) })
+    assert(h:find(" %#CalendricToday#Fri 6%#CalendricHeader#%#CalendricWeekend# +주말3 ", 1, true))
+    eq(header({ hide_weekend = false }):find("+주말", 1, true), nil)
+    eq(header(nil, {}):find("+주말", 1, true), nil)
+    -- The column title stays as wide as without the count; the date is never cut for it
+    local function width(x)
+      return vim.api.nvim_strwidth((x:gsub("%%#%w+#", "")))
+    end
+    for w = 40, 100 do
+      local opts = { width = w, panel_width = 10 } -- the panel title follows the Friday column
+      local a, b = header(opts), header(opts, {})
+      eq(width(a), width(b))
+      eq(a:find("Fri 6", 1, true) ~= nil, b:find("Fri 6", 1, true) ~= nil)
+    end
+    -- 2 time zone columns + 5 columns of 9, 7 and 6 cells
+    assert(header({ width = 63 }):find("Fri 6%#CalendricWeekend# +3 ", 1, true))
+    assert(header({ width = 53 }):find("Fri 6%#CalendricWeekend#+3%#", 1, true))
+    assert(header({ width = 48 }):find("Fri 6%#CalendricWeekend#+%#", 1, true))
+  end
+end
+
+T["week view: the weekend count includes a Sunday of the next year when weeks start on Sunday"] = function()
+  local dir = start("{ hide_weekend = true, week_start = 0, default_view = 'week' }")
+  H.write(dir .. "/default/2023.json", vim.json.encode({ version = 1, year = 2023, events = { ev("n", "new year", "2023-01-01") } }))
+  child.cmd("Calendric goto 2022-12-28")
+  assert(child.lua_get("vim.wo[require('calendric').session.win].winbar"):find("Fri 30%#CalendricWeekend# +주말1", 1, true))
+  child.stop()
+end
+
 T["today highlight: shown in the week/day view headers regardless of the cursor"] = function()
   -- Today is a different day (11/6) than the cursor (11/4): only today's column in the week view header gets CalendricToday (excluding padding)
   local r = build(week, { today = date.ymd(2026, 11, 6) })

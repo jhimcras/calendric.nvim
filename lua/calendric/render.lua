@@ -519,8 +519,13 @@ function M.draw_grid(s)
   local tz = require("calendric.tz")
   local cj = cursor.jdn(s.cursor)
   local wk = date.week_start(cj, opts.week_start)
-  forget_failed(s, s.view == "week" and wk or cj, s.view == "week" and wk + 6 or cj)
-  ensure_years(s, s.view == "week" and wk or cj, s.view == "week" and wk + 6 or cj)
+  local first, last = cj, cj
+  if s.view == "week" then
+    -- With weekends hidden, Friday counts the events of the following Sunday, which is in the next week if weeks start on Sunday
+    first, last = wk, wk + (opts.hide_weekend and opts.week_start == 0 and 7 or 6)
+  end
+  forget_failed(s, first, last)
+  ensure_years(s, first, last)
   local zone = tz.local_zone()
   local now = (tz.to_local(zone, os.time()))
   if s.panel_day ~= cj then -- scroll the detail panel to the top when the date changes

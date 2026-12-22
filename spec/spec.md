@@ -53,7 +53,7 @@ A calendar-based schedule manager for Neovim.
   - Cell width is recomputed for 5 columns and becomes wider.
   - The virtual cursor skips weekends (`l`: Fri → next Mon, `h`: Mon → previous Fri). `$` (week end) goes to Friday.
   - A span that crosses a weekend (e.g. Fri–Mon) shows `▸` at the end of Friday and `◂` + repeated title on the next Monday.
-  - Events that exist only on a weekend are not shown in the month/week views. Instead, `+Nwk` (`CalendricWeekend`) is shown next to the Friday date number; they remain reachable through the day view, search, and `:Calendric goto`.
+  - Events that exist only on a weekend are not shown in the month/week views. Instead, `+Nwk` (`CalendricWeekend`) is shown next to the Friday date number (in the week view, in the column title, shortened to `+N` or `+` when the column is narrow); they remain reachable through the day view, search, and `:Calendric goto`.
   - If `:Calendric goto` or a search result lands on a weekend, the view switches to the day view to show it.
   - `:Calendric weekend` or the key `gw` (`toggle_weekend`) toggles it immediately.
 
