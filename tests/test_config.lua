@@ -87,6 +87,92 @@ T["border: invalid values fall back to the default with a warning"] = function()
   eq(warned, 3)
 end
 
+--- Run fn with vim.notify captured; returns the messages
+local function warnings(fn)
+  local notify, out = vim.notify, {}
+  vim.notify = function(msg) table.insert(out, msg) end
+  local ok, err = pcall(fn)
+  vim.notify = notify
+  if not ok then
+    error(err, 0)
+  end
+  return out
+end
+
+T["week_start: 0 and 1 are kept, other values fall back to Monday with a warning"] = function()
+  eq(#warnings(function()
+    for _, v in ipairs({ 0, 1 }) do
+      eq(config.setup({ week_start = v }).week_start, v)
+    end
+  end), 0)
+  eq(#warnings(function()
+    for _, v in ipairs({ "monday", "1", 2, -1, 0.5, false }) do
+      eq(config.setup({ week_start = v }).week_start, 1)
+    end
+  end), 6)
+end
+
+T["default_view: month/week/day are kept, other values fall back to month with a warning"] = function()
+  eq(#warnings(function()
+    for _, v in ipairs({ "month", "week", "day" }) do
+      eq(config.setup({ default_view = v }).default_view, v)
+    end
+  end), 0)
+  eq(#warnings(function()
+    for _, v in ipairs({ "agenda", "Month", 1, false }) do
+      eq(config.setup({ default_view = v }).default_view, "month")
+    end
+  end), 4)
+end
+
+T["colors: valid entries are kept without a warning"] = function()
+  eq(#warnings(function()
+    local o = config.setup({
+      colors = { teal = "#008080", coral = "#ffffff", navy = { bg = "#000080", accent = "#0000ff" }, mint = { accent = "#123456" } },
+      colors_dark = { teal = { bg = "#004040" } },
+    })
+    eq(o.colors.teal, "#008080")
+    eq(o.colors.coral, "#ffffff")
+    eq(o.colors.navy, { bg = "#000080", accent = "#0000ff" })
+    eq(o.colors.mint, { bg = config.defaults.colors.mint.bg, accent = "#123456" })
+    eq(o.colors_dark.teal, { bg = "#004040" })
+  end), 0)
+end
+
+T["colors: invalid entries are ignored with a warning and highlights still load"] = function()
+  local highlight = require("calendric.highlight")
+  for _, key in ipairs({ "colors", "colors_dark" }) do
+    local default = config.defaults[key]
+    for _, v in ipairs({ "teal", "#fff", "#12345g", "#1234567", 5, true, { bg = "teal" }, { "#123456" } }) do
+      local msgs = warnings(function()
+        local o = config.setup({ theme = key == "colors" and "light" or "dark", [key] = { teal = v, coral = v, ok = "#010203" } })
+        eq(o[key].teal, nil)
+        eq(o[key].coral, default.coral)
+        eq(o[key].ok, "#010203")
+        highlight.setup()
+      end)
+      eq(#msgs, 2)
+      eq(msgs[1]:find(key .. ".", 1, true) ~= nil, true)
+    end
+    -- Only the accent is invalid: the background stays
+    local user = { bg = "#112233", accent = "teal" }
+    eq(#warnings(function()
+      local o = config.setup({ [key] = { teal = user, coral = user } })
+      eq(o[key].teal, { bg = "#112233" })
+      eq(o[key].coral, { bg = "#112233", accent = default.coral.accent })
+      highlight.setup()
+    end), 2)
+    eq(user.accent, "teal")
+    -- The palette itself is not a name -> color table
+    for _, v in ipairs({ "teal", 5, { "#123456" } }) do
+      eq(#warnings(function()
+        eq(config.setup({ [key] = v })[key], default)
+        highlight.setup()
+      end), 1)
+    end
+  end
+end
+
 T["timezone: setup() again applies the new value to the cached local zone"] = function()
   local tz = require("calendric.tz")
   config.setup({ timezone = "Europe/Paris" })

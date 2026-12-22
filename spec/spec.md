@@ -499,6 +499,7 @@ When adding a feature or changing the data model, follow these rules.
 
 - All are defined with `default = true` so colorschemes/users can override them. They are redefined on the `ColorScheme` event.
 - If an event's `color` value is a highlight group name it is used as is; if it is a palette name, `CalendricEvent{Color}` is used. If the event has no color, the calendar color is used (§6.7).
+- Palette values (`colors`, `colors_dark`) are `"#RRGGBB"` or `{ bg = "#RRGGBB", accent = "#RRGGBB" }` (`accent` optional). An invalid entry is ignored with a warning: a built-in name keeps its default color, any other name is dropped. If only `accent` is invalid, only `accent` is ignored.
 
 ---
 
@@ -514,7 +515,7 @@ require("calendric").setup({
   tzdata = "bundled",        -- "bundled" | "system"
   week_start = 1,            -- 1 = Monday, 0 = Sunday
   hide_weekend = false,      -- true: hide Sat/Sun in the month/week views
-  default_view = "month",
+  default_view = "month",    -- "month" | "week" | "day"
   cell_height = "auto",
   slot_minutes = 60,         -- time slot of the week/day views
   day_start = 8, day_end = 20, -- default visible time range of the week/day views
@@ -526,6 +527,8 @@ require("calendric").setup({
   colors = { red = "#e06c75", green = "#98c379", blue = "#61afef", yellow = "#e5c07b" },
 })
 ```
+
+An invalid `week_start` or `default_view` gives a warning and the default is used.
 
 ---
 

@@ -144,9 +144,47 @@ M.defaults = {
 
 M.options = vim.deepcopy(M.defaults)
 
+local function is_hex(c)
+  return type(c) == "string" and c:match("^#%x%x%x%x%x%x$") ~= nil
+end
+
+--- Replace invalid values of the palette option key ("colors"|"colors_dark") by the defaults, or drop them if there is none
+local function check_palette(key)
+  local default = vim.deepcopy(M.defaults[key])
+  local colors = M.options[key]
+  if type(colors) ~= "table" or colors[1] ~= nil then
+    vim.notify(("calendric: %s must be a table of name = color; using the default palette"):format(key), vim.log.levels.WARN)
+    M.options[key] = default
+    return
+  end
+  for name, c in pairs(colors) do
+    local t = type(c) == "table" and c or { bg = c }
+    if type(name) ~= "string" or not is_hex(t.bg) then
+      vim.notify(
+        ('calendric: %s.%s must be "#RRGGBB" or { bg = "#RRGGBB", accent = "#RRGGBB" }; ignoring it'):format(key, name),
+        vim.log.levels.WARN
+      )
+      colors[name] = default[name]
+    elseif t.accent ~= nil and not is_hex(t.accent) then
+      vim.notify(('calendric: %s.%s.accent must be "#RRGGBB"; ignoring it'):format(key, name), vim.log.levels.WARN)
+      colors[name] = { bg = t.bg, accent = default[name] and default[name].accent }
+    end
+  end
+end
+
 function M.setup(opts)
   -- List values (keymaps etc.) are replaced, not merged (vim.tbl_deep_extend behavior).
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
+  local ws = M.options.week_start
+  if ws ~= 0 and ws ~= 1 then
+    vim.notify("calendric: week_start must be 1 (Monday) or 0 (Sunday); using 1", vim.log.levels.WARN)
+    M.options.week_start = M.defaults.week_start
+  end
+  local dv = M.options.default_view
+  if dv ~= "month" and dv ~= "week" and dv ~= "day" then
+    vim.notify('calendric: default_view must be "month", "week" or "day"; using "month"', vim.log.levels.WARN)
+    M.options.default_view = M.defaults.default_view
+  end
   local sm = M.options.slot_minutes
   if sm ~= "auto" and (type(sm) ~= "number" or sm % 5 ~= 0 or sm < 10 or sm > 60) then
     vim.notify('calendric: slot_minutes must be "auto" or 10..60 in steps of 5; using "auto"', vim.log.levels.WARN)
@@ -177,6 +215,8 @@ function M.setup(opts)
     )
     M.options.border = M.defaults.border
   end
+  check_palette("colors")
+  check_palette("colors_dark")
   local tz = require("calendric.tz")
   tz.source = M.options.tzdata
   tz.reset()
