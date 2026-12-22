@@ -2,22 +2,26 @@ local M = {}
 
 M.session = nil
 
+-- Redefine the highlight groups and redraw an open calendar, which recreates the groups derived from event colors
+local function update_highlights()
+  require("calendric.highlight").setup()
+  if M.session then
+    require("calendric.render").draw(M.session)
+  end
+end
+
 function M.setup(opts)
   require("calendric.config").setup(opts)
   require("calendric.highlight").setup()
   local group = vim.api.nvim_create_augroup("calendric_hl", { clear = true })
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = group,
-    callback = function()
-      require("calendric.highlight").setup()
-    end,
+    callback = update_highlights,
   })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = "background",
-    callback = function()
-      require("calendric.highlight").setup()
-    end,
+    callback = update_highlights,
   })
 end
 
@@ -36,14 +40,30 @@ local function resolve_keys(keymaps)
   return lhss
 end
 
+-- <LeftRelease> in the calendar. A press in another window is not seen by the buffer-local click mapping: Neovim moves the
+-- focus here (WinEnter records s.entered) and only the release arrives. Click then, unless the mouse was dragged in between
+local function click_release(s)
+  vim.cmd.normal({ vim.keycode("<LeftRelease>"), bang = true })
+  local e, pos = s.entered, vim.fn.getmousepos()
+  s.entered = nil
+  if e and pos.winid == s.win and pos.screenrow == e.pos.screenrow and pos.screencol == e.pos.screencol then
+    vim.fn.winrestview(e.view) -- the native press may have scrolled ('scrolloff')
+    require("calendric.actions").click()
+  end
+end
+
 --- Set the calendar buffer keymaps. In visual mode (s.vis) visual_keymaps are layered on top and the original keymaps are restored afterwards
 function M.set_keymaps(s)
+  if not vim.api.nvim_buf_is_valid(s.buf) then
+    return -- the calendar was closed
+  end
   local o = require("calendric.config").options
   local visual = resolve_keys(o.visual_keymaps)
   for lhs in pairs(visual) do
     pcall(vim.keymap.del, "n", lhs, { buffer = s.buf })
   end
   local lhss = resolve_keys(o.keymaps)
+  local click = require("calendric.actions").click
   for lhs, fn in pairs(lhss) do
     -- Keys that are a prefix of another mapping (e.g. `d` and `dd`) do not use nowait (they run after timeoutlen)
     local prefix = false
@@ -51,10 +71,16 @@ function M.set_keymaps(s)
       prefix = prefix or (other ~= lhs and vim.startswith(other, lhs))
     end
     local name = lhs:lower()
+    if name == "<leftmouse>" and fn == click and not lhss["<LeftRelease>"] then
+      vim.keymap.set("n", "<LeftRelease>", function()
+        click_release(s)
+      end, { buffer = s.buf, silent = true })
+    end
     if name:match("^<.*mouse>$") or name:match("^<scrollwheel.*>$") then
       local action, key = fn, vim.keycode(lhs)
       fn = function()
         if vim.fn.getmousepos().winid == s.win then
+          s.entered = nil
           action()
         else
           vim.api.nvim_feedkeys(key, "in", false)
@@ -91,13 +117,23 @@ function M.open(opts)
   vim.bo[buf].filetype = "calendric"
   vim.api.nvim_buf_set_name(buf, "calendric://month")
   local win = opts.win or vim.api.nvim_get_current_win()
-  vim.api.nvim_win_set_buf(win, buf)
-  for _, o in ipairs({ "number", "relativenumber", "wrap", "list", "cursorline", "signcolumn" }) do
-    vim.wo[win][o] = o == "signcolumn" and "no" or false
+  local prev_buf = vim.api.nvim_win_get_buf(win)
+  local shown, msg = pcall(vim.api.nvim_win_set_buf, win, buf)
+  if not shown then -- modified buffer with 'nohidden' (E37), 'winfixbuf' (E1513)
+    vim.api.nvim_buf_delete(buf, { force = true })
+    msg = msg:gsub("^Vim:", ""):gsub(" %(add ! to override%)", "")
+    return vim.notify("calendric: cannot open in this window: " .. msg, vim.log.levels.ERROR)
   end
+  -- Local values only ([0], like :setlocal), so other buffers shown in this window later keep the user's settings
+  for _, o in ipairs({ "number", "relativenumber", "wrap", "list", "cursorline", "cursorcolumn", "spell" }) do
+    vim.wo[win][0][o] = false
+  end
+  vim.wo[win][0].signcolumn = "no"
+  vim.wo[win][0].colorcolumn = ""
   local s = {
     buf = buf,
     win = win,
+    prev_buf = prev_buf,
     store = store,
     cursor = require("calendric.cursor").new(),
     view = config.options.default_view,
@@ -143,7 +179,14 @@ function M.open(opts)
     group = group,
     buffer = buf,
     callback = function()
-      vim.wo.cursorline = false
+      vim.wo[0][0].cursorline = false
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinEnter", { -- possibly by a mouse press (click_release)
+    group = group,
+    buffer = buf,
+    callback = function()
+      s.entered = { pos = vim.fn.getmousepos(), view = vim.fn.winsaveview() }
     end,
   })
   -- If the same buffer is opened in a second window via :split / :vsplit etc., close the new window
@@ -257,7 +300,9 @@ local function with_session(fn)
     if not M.session then
       M.open()
     end
-    fn(arg)
+    if M.session then -- nil if the calendar could not be opened
+      fn(arg)
+    end
   end
 end
 local function action(name)
@@ -287,7 +332,7 @@ M.commands = {
       return vim.notify("calendric: theme must be light, dark or auto", vim.log.levels.ERROR)
     end
     require("calendric.config").options.theme = arg ~= "auto" and arg or nil
-    highlight.setup()
+    update_highlights()
   end,
 }
 
@@ -327,10 +372,30 @@ function M.complete(lead, line)
   return {}
 end
 
+-- Buffer to show in the calendar window after closing: the one it showed before, the alternate buffer, or an empty one
+local function buffer_after(s)
+  local alt = vim.api.nvim_win_call(s.win, function()
+    return vim.fn.bufnr("#")
+  end)
+  for _, b in ipairs({ s.prev_buf, alt }) do
+    if b ~= s.buf and vim.api.nvim_buf_is_valid(b) and (vim.bo[b].buflisted or vim.api.nvim_buf_is_loaded(b)) then
+      return b
+    end
+  end
+  return vim.api.nvim_create_buf(true, false)
+end
+
+--- Close the calendar. Its window stays, showing the previous buffer
 function M.close()
   local s = M.session
   M.session = nil
-  if s and vim.api.nvim_buf_is_valid(s.buf) then
+  if not s then
+    return
+  end
+  if vim.api.nvim_win_is_valid(s.win) and vim.api.nvim_win_get_buf(s.win) == s.buf and not vim.wo[s.win].winfixbuf then
+    pcall(vim.api.nvim_win_set_buf, s.win, buffer_after(s)) -- wipes the calendar ('bufhidden')
+  end
+  if vim.api.nvim_buf_is_valid(s.buf) then
     vim.api.nvim_buf_delete(s.buf, { force = true })
   end
 end

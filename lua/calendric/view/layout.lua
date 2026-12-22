@@ -31,10 +31,20 @@ function M.weeks_per_screen(H, ch)
   return math.max(1, math.ceil(H / (ch + 1)))
 end
 
+local dw = vim.fn.strdisplaywidth
+
+local ASCII = { ["─"] = "-", ["│"] = "|", ["•"] = "*" } -- any other grid character: +
+
+--- Grid character ch, or its ASCII fallback if it is displayed two cells wide ('ambiwidth' = double)
+function M.char(ch)
+  return dw(ch) == 1 and ch or ASCII[ch] or "+"
+end
+
 local ROUND = { ["┌"] = "╭", ["┐"] = "╮", ["└"] = "╰", ["┘"] = "╯" }
 
 --- Corner characters. Replaced with rounded characters when the round_corners option is on
 function M.corner(ch)
+  ch = M.char(ch)
   if require("calendric.config").options.round_corners then
     return ROUND[ch] or ch
   end
@@ -66,8 +76,6 @@ function M.title(ev)
   return M.checkbox(ev) .. (ev.rrule and "↻" or "") .. M.oneline(ev.title)
 end
 
-local dw = vim.fn.strdisplaywidth
-
 --- text followed by ` · location` when the location (iCalendar LOCATION) is set and the whole fits in display width w; otherwise text unchanged
 function M.with_location(text, loc, w)
   if type(loc) ~= "string" or not loc:find("%S") then
@@ -93,7 +101,14 @@ function M.expand_tabs(s)
   return table.concat(out)
 end
 
-local cache, cache_n = {}, 0
+local cache, cache_n, cache_aw = {}, 0, nil
+
+--- Drop the strings fitted under another 'ambiwidth' (called before each draw)
+function M.sync_ambiwidth()
+  if cache_aw ~= vim.o.ambiwidth then
+    cache, cache_n, cache_aw = {}, 0, vim.o.ambiwidth
+  end
+end
 
 --- String fitted exactly to display width w. Overflow is shortened with a trailing `..`; shortfall (including at wide-character boundaries) is padded with spaces.
 --- Results are cached per (string, width).

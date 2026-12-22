@@ -172,6 +172,35 @@ local function check_palette(key)
   end
 end
 
+--- Leave each key of the option key ("keymaps"|"visual_keymaps") to one action, with a warning: a key set by the user (opts)
+--- wins over a default one, then the first action name in alphabetical order. visual_nop yields to any other action silently
+local function check_keymaps(key, opts)
+  local keymaps, user = M.options[key], opts and opts[key] or {}
+  local function rank(name)
+    return name == "visual_nop" and 3 or user[name] == nil and 2 or 1
+  end
+  local names = vim.tbl_filter(function(name) -- unknown names are never mapped
+    return M.defaults[key][name] ~= nil or require("calendric.actions")[name] ~= nil
+  end, vim.tbl_keys(keymaps))
+  table.sort(names, function(a, b)
+    local ra, rb = rank(a), rank(b)
+    return ra ~= rb and ra < rb or ra == rb and a < b
+  end)
+  local owner = {} -- [key code] = action name
+  for _, name in ipairs(names) do
+    local keys = keymaps[name]
+    keymaps[name] = keys and vim.tbl_filter(function(lhs)
+      local code = vim.keycode(lhs)
+      local by = owner[code] or name
+      owner[code] = by
+      if by ~= name and name ~= "visual_nop" then
+        vim.notify(("calendric: %s: %s is set for both %s and %s; using %s"):format(key, lhs, by, name, by), vim.log.levels.WARN)
+      end
+      return by == name
+    end, type(keys) == "table" and keys or { keys })
+  end
+end
+
 function M.setup(opts)
   -- List values (keymaps etc.) are replaced, not merged (vim.tbl_deep_extend behavior).
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
@@ -215,6 +244,8 @@ function M.setup(opts)
     )
     M.options.border = M.defaults.border
   end
+  check_keymaps("keymaps", opts)
+  check_keymaps("visual_keymaps", opts)
   check_palette("colors")
   check_palette("colors_dark")
   local tz = require("calendric.tz")

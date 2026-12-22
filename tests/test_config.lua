@@ -173,6 +173,42 @@ T["colors: invalid entries are ignored with a warning and highlights still load"
   end
 end
 
+-- Set up keymaps with opts. Returns the warnings
+local function keymap_warnings(opts)
+  local notify, msgs = vim.notify, {}
+  vim.notify = function(m) msgs[#msgs + 1] = m end
+  config.setup(opts)
+  vim.notify = notify
+  return msgs
+end
+
+T["keymaps: the defaults have no conflict"] = function()
+  eq(keymap_warnings({}), {})
+  eq(config.options.keymaps.edit, { "i", "<CR>" })
+end
+
+T["keymaps: a user key wins over the default key of another action, with a warning"] = function()
+  eq(keymap_warnings({ keymaps = { new = "n" } }), { "calendric: keymaps: n is set for both new and search_next; using new" })
+  eq({ config.options.keymaps.new, config.options.keymaps.search_next }, { { "n" }, {} })
+  -- other keys of the losing action stay; the same key in another notation is a conflict too
+  eq(#keymap_warnings({ keymaps = { new = "i", today = "<c-R>" } }), 2)
+  eq({ config.options.keymaps.edit, config.options.keymaps.redo }, { { "<CR>" }, {} })
+  -- no conflict once the other action is disabled or moved
+  eq(keymap_warnings({ keymaps = { new = "n", search_next = false, today = "x", delete = "X" } }), {})
+end
+
+T["keymaps: two user keys in conflict resolve in alphabetical order of the action names"] = function()
+  eq(keymap_warnings({ keymaps = { today = "Q", new = "Q" } }), { "calendric: keymaps: Q is set for both new and today; using new" })
+  eq({ config.options.keymaps.new, config.options.keymaps.today }, { { "Q" }, {} })
+end
+
+T["keymaps: unknown actions take no key and visual_nop yields without a warning"] = function()
+  eq(keymap_warnings({ keymaps = { no_such_action = "n" }, visual_keymaps = { visual_yank = "a" } }), {})
+  eq(config.options.keymaps.search_next, { "n" })
+  eq({ config.options.visual_keymaps.visual_yank, config.options.visual_keymaps.visual_nop }, { { "a" }, { "i" } })
+  eq(#keymap_warnings({ visual_keymaps = { visual_yank = "d" } }), 1)
+end
+
 T["timezone: setup() again applies the new value to the cached local zone"] = function()
   local tz = require("calendric.tz")
   config.setup({ timezone = "Europe/Paris" })

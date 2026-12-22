@@ -181,7 +181,8 @@ opens the calendar first.
 
 Buffer-local mappings active only in the calendar buffer. All can be
 redefined with `keymaps`; a value is a key string, a list of keys, or `false`
-(disabled). List values are replaced, not merged. >lua
+(disabled). List values are replaced, not merged. If a key is set for two
+actions, a warning is shown and a key you set wins over a default one. >lua
     require("calendric").setup({
       keymaps = {
         new = { "a", "o" },
@@ -239,7 +240,7 @@ Action            Default key      Description ~
 `wheel_down` `wheel_up`    `<ScrollWheelDown/Up>`  Mouse scroll
 `click`           `<LeftMouse>`    Move to the clicked date (slot in the week/day views), selecting the event if over one
 `double_click`    `<2-LeftMouse>`  Edit the event if over one; on an empty cell, new event on that date
-`close`           `gq`             Close
+`close`           `gq`             Close (the window stays and shows its previous buffer)
 
 Note: a key that is a prefix of another keymap runs after waiting
 `'timeoutlen'`. For example, with `delete = { "dd", "x" }`, `dd` deletes a

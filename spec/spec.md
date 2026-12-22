@@ -42,6 +42,9 @@ A calendar-based schedule manager for Neovim.
 
 ### 3.1 Common
 - Rendered into a dedicated buffer (`buftype=nofile`, `filetype=calendric`, `modifiable=false`).
+  - It opens in the current window. If that window cannot show it (a modified buffer with `nohidden`, `winfixbuf`), a one-line message is shown and nothing is opened.
+  - Window options that would disturb the grid (`number`, `relativenumber`, `wrap`, `list`, `cursorline`, `cursorcolumn`, `colorcolumn`, `spell`, `signcolumn`) are turned off with window-local values for the calendar only.
+  - Closing the calendar (`close`) keeps its window and shows the previous buffer again, or else the alternate buffer or an empty one. An edit window left open can still be saved.
 - The real cursor is hidden.
   - A transparent highlight (`CalendricHiddenCursor`, `blend=100`) is applied to `guicursor` when entering the buffer and restored on leaving.
   - Terminals where hiding does not work get no special handling. The real cursor sits on the date number of the cell.
@@ -184,6 +187,7 @@ Example (Nov 4, recurring event "Weekly sync" selected):
 - State: `{ date = "YYYY-MM-DD", slot = nil|minutes, event_idx = nil|n }`
 - Shown with a single extmark (`CalendricCursor` highlight); moving only updates its position, so no full re-render happens.
 - If the cursor leaves the screen, the viewport moves through virtual scrolling.
+- A mouse click moves the cursor to the clicked cell, also when another window had the focus. Entering the calendar window by keyboard does not move it.
 
 ### 4.2 Default keymaps (all can be redefined)
 
@@ -218,6 +222,7 @@ require("calendric").setup({
 })
 ```
 - Users can also map `require("calendric.actions").<name>()` directly.
+- If two actions share a key (also in different notations such as `<c-r>` and `<C-r>`), a key set by the user wins over a default one; between two keys set by the user, the first action name in alphabetical order wins. `setup()` warns with both names. `keymaps` and `visual_keymaps` are checked separately, and `visual_nop` yields without a warning.
 
 ### 4.3 Editing events
 - New / edit: edit in a float window's edit buffer (`filetype=calendric-edit`) in a YAML-like format; `:w` saves and `q` cancels.
@@ -477,6 +482,7 @@ When adding a feature or changing the data model, follow these rules.
 - Column count `C` (5 or 7), window width `W` → cell width `cw = floor((W - 1) / C) - 1`; leftover width is distributed 1 column at a time starting from the front columns.
 - Cell height `ch` = the setting (default auto: about 5 weeks visible in the window height, at least 3 lines).
 - Below the minimum width, compact mode shows only the date number.
+- Grid lines, corners, and the bullet of timed events fall back to ASCII (`-` `|` `+` `*`) when they are displayed two cells wide (`ambiwidth=double`), so columns stay aligned. Changing `ambiwidth` redraws an open calendar.
 - On `WinResized`/`VimResized`, recompute the layout and re-render (30ms debounce).
 
 ### 7.2 Virtual scrolling (month view)
@@ -511,7 +517,7 @@ When adding a feature or changing the data model, follow these rules.
 | `CalendricSearch` | Search match | `Search` |
 | `CalendricHiddenCursor` | Hides the real cursor | `blend=100` |
 
-- All are defined with `default = true` so colorschemes/users can override them. They are redefined on the `ColorScheme` event.
+- All are defined with `default = true` so colorschemes/users can override them. They are redefined on the `ColorScheme` event, a `background` change, and `:Calendric theme`, and an open calendar is redrawn with them.
 - If an event's `color` value is a highlight group name it is used as is; if it is a palette name, `CalendricEvent{Color}` is used. If the event has no color, the calendar color is used (§6.7).
 - Palette values (`colors`, `colors_dark`) are `"#RRGGBB"` or `{ bg = "#RRGGBB", accent = "#RRGGBB" }` (`accent` optional). An invalid entry is ignored with a warning: a built-in name keeps its default color, any other name is dropped. If only `accent` is invalid, only `accent` is ignored.
 

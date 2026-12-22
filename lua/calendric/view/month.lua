@@ -23,11 +23,11 @@ local function weekdays(ws, hide_weekend)
 end
 
 local function rule(l, m, r, widths)
-  local segs = {}
+  local segs, line = {}, layout.char("─")
   for i, w in ipairs(widths) do
-    segs[i] = string.rep("─", w)
+    segs[i] = string.rep(line, w)
   end
-  return layout.corner(l) .. table.concat(segs, m) .. layout.corner(r)
+  return layout.corner(l) .. table.concat(segs, layout.char(m)) .. layout.corner(r)
 end
 
 --- JDN of the first visible day (first visible column of week wk)
@@ -66,12 +66,13 @@ end
 function M.header_lines(width, ws, hide_weekend)
   local cols = weekdays(ws, hide_weekend)
   local widths = layout.columns(width, #cols)
-  local parts, hls, col = { "│" }, {}, #"│"
+  local bar = layout.char("│")
+  local parts, hls, col = { bar }, {}, #bar
   for i, c in ipairs(cols) do
     local text = " " .. layout.fit(DAYS[c.wd], widths[i] - 1)
     hls[#hls + 1] = { col = col + 1, end_col = col + 1 + #DAYS[c.wd], group = highlight.weekday_group(c.wd) }
-    parts[#parts + 1] = text .. "│"
-    col = col + #text + #"│"
+    parts[#parts + 1] = text .. bar
+    col = col + #text + #bar
   end
   return { rule("┌", "┬", "┐", widths), table.concat(parts), rule("├", "┼", "┤", widths) }, hls
 end
@@ -120,6 +121,7 @@ function M.build(opts)
   -- Per-week cell height: grows from the base height ch by the number of event lanes, up to cap (overflowing events become +N)
   local ch = layout.cell_height(opts.height, opts.cell_height)
   local cap = layout.cell_cap(opts.height, opts.cell_height)
+  local bar, dot = layout.char("│"), layout.char(BULLET)
   local lines, hls, pos, weeks = {}, {}, {}, {}
   local shown_at = {} -- [row] = { {c1, c2, ev} }
   local function push(s)
@@ -157,7 +159,7 @@ function M.build(opts)
 
     for l = 1, h do
       local row = week.base + l - 1
-      local parts, col = { "│" }, #"│"
+      local parts, col = { bar }, #bar
       local function emit(text, group)
         parts[#parts + 1] = text
         if group then
@@ -221,9 +223,9 @@ function M.build(opts)
                 body = layout.with_location(body, pev.location, w - 3)
                 local g = highlight.for_event(pev, opts.hit and opts.hit(pev) and "CalendricSearch" or nil)
                 -- If a piece is narrower than 3, the " • " prefix is also clipped to width w (otherwise the following columns would be pushed)
-                local t = w >= 3 and (" " .. BULLET .. " " .. layout.fit(body, w - 3)) or layout.fit(" " .. BULLET, w)
+                local t = w >= 3 and (" " .. dot .. " " .. layout.fit(body, w - 3)) or layout.fit(" " .. dot, w)
                 if w >= 2 then
-                  hls[#hls + 1] = highlight.accent(row, col + 1, col + 1 + #BULLET, highlight.for_event(pev, highlight.bullet_group(opts.store and opts.store:color(pev) or pev.color)))
+                  hls[#hls + 1] = highlight.accent(row, col + 1, col + 1 + #dot, highlight.for_event(pev, highlight.bullet_group(opts.store and opts.store:color(pev) or pev.color)))
                 end
                 emit(t, g)
                 sp.sub[#sp.sub + 1] = { x, x + w, pev }
@@ -243,7 +245,7 @@ function M.build(opts)
             local sw = layout.span_width(widths, ci, last)
             if time and not it.span then
               -- Timed single-day event: colored bullet with no background
-              text = " " .. BULLET .. item_text(it, sw - 2, time)
+              text = " " .. dot .. item_text(it, sw - 2, time)
               group = highlight.for_event(ev, opts.hit and opts.hit(ev) and "CalendricSearch" or nil)
               bullet = highlight.for_event(ev, highlight.bullet_group(color))
             else
@@ -258,7 +260,7 @@ function M.build(opts)
           local c0 = col
           emit(text or string.rep(" ", width), group)
           if bullet then
-            hls[#hls + 1] = highlight.accent(row, c0 + 1, c0 + 1 + #BULLET, bullet)
+            hls[#hls + 1] = highlight.accent(row, c0 + 1, c0 + 1 + #dot, bullet)
           end
           if lead then
             hls[#hls + 1] = highlight.accent(row, c0, c0 + 1, accent)
@@ -268,7 +270,7 @@ function M.build(opts)
           end
         end
         ::continue::
-        emit("│")
+        emit(bar)
         ci = last + 1
       end
       push(table.concat(parts))

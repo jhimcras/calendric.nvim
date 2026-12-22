@@ -255,6 +255,51 @@ T["mouse events over another split use Neovim's default behavior"] = function()
   child.stop()
 end
 
+-- Focus in a split next to the calendar; screen position of the 2026-11-10 cell
+local function other_window()
+  child.cmd("rightbelow vnew")
+  child.lua("vim.wait(100)")
+  return child.lua_get([[(function()
+    local s = require("calendric").session
+    local p = s.pos[require("calendric.date").ymd(2026, 11, 10)]
+    return vim.fn.screenpos(s.win, p.row + 1, p.col + 1)
+  end)()]])
+end
+
+T["a single click from another window selects the clicked date"] = function()
+  start()
+  child.o.scrolloff = 8 -- the native press scrolls the window before the release arrives
+  press(other_window())
+  eq(child.bo.filetype, "calendric")
+  eq(session_cursor().date, "2026-11-10")
+  eq(child.fn.mode(), "n")
+  child.stop()
+end
+
+T["double click from another window opens the editor on the clicked date"] = function()
+  start()
+  press(other_window(), 2)
+  eq(child.bo.filetype, "calendric-edit")
+  eq(table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("start: 2026-11-10", 1, true) ~= nil, true)
+  child.stop()
+end
+
+T["switching to the calendar by keyboard or dragging into another cell does not move the date"] = function()
+  start()
+  local p = other_window()
+  child.api.nvim_input_mouse("move", "", "", 0, p.row - 1, p.col - 1)
+  child.cmd("wincmd p")
+  child.lua("vim.wait(50)")
+  eq(session_cursor().date, "2026-11-24")
+  child.cmd("wincmd p")
+  child.api.nvim_input_mouse("left", "press", "", 0, p.row - 1, p.col - 1)
+  child.api.nvim_input_mouse("left", "drag", "", 0, p.row + 2, p.col + 8)
+  child.api.nvim_input_mouse("left", "release", "", 0, p.row + 2, p.col + 8)
+  child.lua("vim.wait(50)")
+  eq(session_cursor().date, "2026-11-24")
+  child.stop()
+end
+
 T["click mappings can be disabled/changed via config.keymaps"] = function()
   start("{ keymaps = { click = false, double_click = false } }")
   eq(child.lua_get([[vim.fn.maparg("<LeftMouse>", "n")]]), "")

@@ -45,11 +45,11 @@ local function block_location(t, m, sm, i)
 end
 
 local function rule(l, m, r, widths)
-  local segs = {}
+  local segs, line = {}, layout.char("─")
   for i, w in ipairs(widths) do
-    segs[i] = string.rep("─", w)
+    segs[i] = string.rep(line, w)
   end
-  return layout.corner(l) .. table.concat(segs, m) .. layout.corner(r)
+  return layout.corner(l) .. table.concat(segs, layout.char(m)) .. layout.corner(r)
 end
 
 --- Date label `30(Thu)`: `12/30(Wed)` or `2027/1/3(Sun)` if the year/month differs from the reference date ref (labels use Korean weekday names)
@@ -128,6 +128,7 @@ function M.build(opts)
     all[#all + 1] = panel.width
   end
 
+  local bar = layout.char("│")
   local lines, hls, cpos = {}, {}, {}
   local cells = {} -- [row] = { {x1, x2, ci, ci2} } (display columns [x1, x2) )
   local function push(text)
@@ -137,7 +138,7 @@ function M.build(opts)
   -- specs: { {text, group, ci, ci2}... } (tz columns, day columns (may be merged), panel, in order). The caller fits the text display width.
   local function row(specs)
     local r = #lines
-    local parts, col = { "│" }, #"│"
+    local parts, col = { bar }, #bar
     local cp, x, cl = {}, 1, {}
     for _, sp in ipairs(specs) do
       local w = vim.fn.strdisplaywidth(sp.text)
@@ -170,7 +171,7 @@ function M.build(opts)
         cp[c] = { col = col, end_col = col + #sp.text }
       end
       parts[#parts + 1], col = sp.text, col + #sp.text
-      parts[#parts + 1], col = "│", col + #"│"
+      parts[#parts + 1], col = bar, col + #bar
     end
     cpos[r], cells[r] = cp, cl
     push(table.concat(parts))
@@ -558,7 +559,7 @@ function M.build(opts)
       if tev then
         hls[#hls + 1] = { row = r, col = col, end_col = col + #(text:gsub("%s+$", "")), group = block and "CalendricPanelTitleCursor" or "CalendricPanelTitle" }
       end
-      lines[r + 1] = lines[r + 1] .. text .. "│"
+      lines[r + 1] = lines[r + 1] .. text .. bar
     end
   end
 

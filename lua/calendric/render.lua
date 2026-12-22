@@ -247,8 +247,9 @@ end
 local function paint_bottom_panel(s)
   local p, first = s.panel, bottom_row(s)
   p.row0 = first
-  local label = "─ 상세 "
-  local head = layout.corner("┌") .. label .. string.rep("─", p.width - vim.fn.strdisplaywidth(label)) .. layout.corner("┐")
+  local line, bar = layout.char("─"), layout.char("│")
+  local label = line .. " 상세 "
+  local head = layout.corner("┌") .. label .. string.rep(line, p.width - vim.fn.strdisplaywidth(label)) .. layout.corner("┐")
   local nlines = vim.api.nvim_buf_line_count(s.buf)
   local function put(row, chunks)
     if row >= nlines then -- right after a buffer replacement, before topline is adjusted (redrawn soon)
@@ -258,12 +259,12 @@ local function paint_bottom_panel(s)
   end
   put(first, { { head, "CalendricBorder" } })
   for i = 1, p.rows do
-    local chunks = { { "│", "CalendricBorder" } }
+    local chunks = { { bar, "CalendricBorder" } }
     vim.list_extend(chunks, panel_chunks(p, i + p.top))
-    chunks[#chunks + 1] = { "│", "CalendricBorder" }
+    chunks[#chunks + 1] = { bar, "CalendricBorder" }
     put(first + i, chunks)
   end
-  put(first + p.rows + 1, { { layout.corner("└") .. string.rep("─", p.width) .. layout.corner("┘"), "CalendricBorder" } })
+  put(first + p.rows + 1, { { layout.corner("└") .. string.rep(line, p.width) .. layout.corner("┘"), "CalendricBorder" } })
 end
 
 -- Draw the month view detail panel as an overlay to the right of the grid on buffer lines first..last (0-based, visible lines below the header)
@@ -272,10 +273,10 @@ local function paint_month_panel(s, first, last)
   for row = first, math.min(last, nlines - 1) do
     local chunks
     if row == nlines - 1 then -- grid bottom border: cover from the grid's right corner
-      chunks = { { "┴" .. string.rep("─", p.width) .. layout.corner("┘"), "CalendricBorder" } }
+      chunks = { { layout.char("┴") .. string.rep(layout.char("─"), p.width) .. layout.corner("┘"), "CalendricBorder" } }
     else
       chunks = panel_chunks(p, row - first + 1 + p.top)
-      chunks[#chunks + 1] = { "│", "CalendricBorder" }
+      chunks[#chunks + 1] = { layout.char("│"), "CalendricBorder" }
     end
     vim.api.nvim_buf_set_extmark(s.buf, M.ns_header, row, 0, { virt_text = chunks, virt_text_pos = "overlay", virt_text_win_col = s.grid_w - (row == nlines - 1 and 1 or 0) })
   end
@@ -296,10 +297,11 @@ function M.update_header(s)
   local lines, hls = month.header_lines(s.grid_w or text_width(s), opts.week_start, opts.hide_weekend)
   local p = s.panel and not s.panel.bottom and s.panel
   if p then -- right detail panel columns: top border, column title, separator
-    local bar = string.rep("─", p.width)
-    lines[1] = lines[1]:sub(1, -4) .. "┬" .. bar .. layout.corner("┐")
-    lines[2] = lines[2] .. layout.fit(" 상세", p.width) .. "│"
-    lines[3] = lines[3]:sub(1, -4) .. "┼" .. bar .. "┤"
+    local bar, right = string.rep(layout.char("─"), p.width), layout.char("┤")
+    local cut = -#right - 1 -- drop the grid's right corner
+    lines[1] = lines[1]:sub(1, cut) .. layout.char("┬") .. bar .. layout.corner("┐")
+    lines[2] = lines[2] .. layout.fit(" 상세", p.width) .. layout.char("│")
+    lines[3] = lines[3]:sub(1, cut) .. layout.char("┼") .. bar .. right
   end
   local top = vim.fn.getwininfo(s.win)[1].topline - 1
   for i, line in ipairs(lines) do
@@ -315,7 +317,7 @@ function M.update_header(s)
         pos = h.end_col
       end
     end
-    border_chunks(chunks, line:sub(pos + 1), "CalendricHeader")
+    border_chunks(chunks, line:sub(pos + 1), i == 2 and "CalendricHeader" or "CalendricBorder")
     vim.api.nvim_buf_set_extmark(s.buf, M.ns_header, row, 0, { virt_text = chunks, virt_text_pos = "overlay", virt_text_win_col = 0 })
   end
   if p then
@@ -404,6 +406,10 @@ end
 --- Month view: the top week goes on buffer line `at` (logical top), by default its current line (the current top line if it was not in
 --- the buffer), so the redraw needs no topline change.
 function M.draw(s, at)
+  if not (vim.api.nvim_buf_is_valid(s.buf) and vim.api.nvim_win_is_valid(s.win)) then
+    return -- the calendar was closed (e.g. while its edit window stayed open)
+  end
+  layout.sync_ambiwidth()
   if s.view ~= "month" then
     return M.draw_grid(s)
   end
@@ -603,6 +609,9 @@ end
 
 --- Update only the virtual cursor extmark (no text redraw)
 function M.place_cursor(s)
+  if not vim.api.nvim_buf_is_valid(s.buf) then
+    return -- the calendar was closed
+  end
   -- State saved by :mksession (sessionoptions=globals)
   vim.g.Calendric_state = vim.json.encode({ view = s.view, date = s.cursor.date, slot = s.cursor.slot })
   vim.api.nvim_buf_clear_namespace(s.buf, M.ns_cursor, 0, -1)
@@ -887,8 +896,8 @@ function M.attach(s, group)
   vim.api.nvim_create_autocmd({ "WinResized", "VimResized", "OptionSet" }, {
     group = group,
     callback = function(ev)
-      if ev.event == "OptionSet" then -- only when a window option affecting body width changed in this window
-        if not (vim.api.nvim_get_current_win() == s.win and vim.tbl_contains({ "number", "relativenumber", "signcolumn", "foldcolumn", "numberwidth" }, ev.match)) then
+      if ev.event == "OptionSet" then -- only when 'ambiwidth', or a window option affecting body width in this window, changed
+        if ev.match ~= "ambiwidth" and not (vim.api.nvim_get_current_win() == s.win and vim.tbl_contains({ "number", "relativenumber", "signcolumn", "foldcolumn", "numberwidth" }, ev.match)) then
           return
         end
       elseif ev.event == "WinResized" and not vim.tbl_contains(vim.v.event.windows or {}, s.win) then
