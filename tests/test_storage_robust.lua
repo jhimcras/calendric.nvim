@@ -1,6 +1,7 @@
 -- Storage robustness: invalid entries, empty/truncated files, corrupt recurring.json, unresolved colors
 local eq = MiniTest.expect.equality
 local H = require("helpers")
+local uv = vim.uv or vim.loop
 
 local T = MiniTest.new_set()
 
@@ -72,6 +73,82 @@ T["invalid entries are kept in the file when the year is saved"] = function()
   end)
   eq(ids(res[1]), { "N", "z2" })
   eq(#notified, 1)
+end
+
+T["malformed tags and exdate do not reach the editor or calendar model"] = function()
+  local store, dir = H.store()
+  H.write(dir .. "/default/2027.json", vim.json.encode({ events = {
+    H.event({ id = "tags", start = "2027-01-01", tags = "work" }),
+    H.event({ id = "exdate", start = "2027-01-01", exdate = "2027-01-02" }),
+    H.event({ id = "valid", start = "2027-01-01", tags = { "work" }, exdate = { "2027-01-02" } }),
+  } }))
+  local res, notified = capture(function()
+    return store:load_year("default", 2027)
+  end)
+  eq(ids(res[1]), { "tags", "valid" })
+  eq(store:get("tags").tags, nil)
+  eq(store:get("valid").tags, { "work" })
+  eq(store:get("valid").exdate, { "2027-01-02" })
+  eq(#notified, 2)
+  for i, field in ipairs({ "tags", "exdate" }) do
+    eq(notified[i][2], vim.log.levels.WARN)
+    assert(notified[i][1]:find("invalid " .. field, 1, true), notified[i][1])
+  end
+end
+
+T["write failures leave the previous file and remove the temporary file"] = MiniTest.new_set({
+  parametrize = { { "write" }, { "short write" }, { "close" } },
+}, {
+  function(failure)
+    local store, dir = H.store()
+    local path = store:path("default", 2026)
+    assert(store:add(H.event()))
+    local original = H.read(path)
+    local write, close = uv.fs_write, uv.fs_close
+    local temp_fd
+    uv.fs_write = function(fd, content, offset)
+      if offset == 0 then
+        temp_fd = fd
+        if failure == "write" then
+          return nil, "ENOSPC: no space left on device"
+        elseif failure == "short write" then
+          return write(fd, content:sub(1, 5), offset)
+        end
+      end
+      return write(fd, content, offset)
+    end
+    uv.fs_close = function(fd)
+      local ok, err = close(fd)
+      if fd == temp_fd and failure == "close" then
+        return nil, "EIO: close failed"
+      end
+      return ok, err
+    end
+    local ran, saved, err = pcall(store.add, store, H.event())
+    uv.fs_write, uv.fs_close = write, close
+    assert(ran, saved)
+    eq(saved, nil)
+    assert(err:find(({ write = "ENOSPC", ["short write"] = "short write", close = "EIO" })[failure], 1, true), err)
+    eq(H.read(path), original)
+    eq(vim.fn.glob(dir .. "/default/*.tmp*"), "")
+  end,
+})
+
+T["saving a symlink keeps it and updates the target with its original permission bits"] = function()
+  if vim.fn.has("win32") == 1 then
+    MiniTest.skip("Requires POSIX permissions and symlinks")
+  end
+  local store = H.store()
+  local link = store:path("default", 2026)
+  local target = H.tmpdir() .. "/external.json"
+  H.write(target, '{"version":1,"events":[]}')
+  assert(uv.fs_chmod(target, 384))
+  vim.fn.mkdir(vim.fs.dirname(link), "p")
+  assert(uv.fs_symlink(target, link))
+  local ev = assert(store:add(H.event()))
+  eq(uv.fs_readlink(link), target)
+  eq(bit.band(uv.fs_stat(target).mode, 511), 384)
+  eq(ids(vim.json.decode(H.read(target)).events), { ev.id })
 end
 
 T["a 0-byte (or blank) year file is an empty year and can be saved to"] = function()

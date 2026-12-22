@@ -78,6 +78,18 @@ local function valid_date(x)
   return type(x) == "string" and date.parse_iso(x) ~= nil
 end
 
+local function string_list(value)
+  if not vim.islist(value) then
+    return false
+  end
+  for _, item in ipairs(value) do
+    if type(item) ~= "string" then
+      return false
+    end
+  end
+  return true
+end
+
 -- Why entry ev can't be loaded, nil if it is usable
 local function invalid_reason(ev)
   if type(ev) ~= "table" then
@@ -92,6 +104,8 @@ local function invalid_reason(ev)
     return "invalid start " .. vim.json.encode(ev.start)
   elseif ev["end"] ~= nil and not valid_date(ev["end"]) then
     return "invalid end " .. vim.json.encode(ev["end"])
+  elseif ev.exdate ~= nil and not string_list(ev.exdate) then
+    return "invalid exdate: expected a list of strings"
   end
 end
 
@@ -117,6 +131,10 @@ local function decode(raw, path)
       local name = type(ev) == "table" and string.format(" %q (%s)", tostring(ev.title), tostring(ev.id)) or ""
       msgs[#msgs + 1] = string.format("  event #%d%s: %s", i, name, ev == nil and "null" or reason)
     else
+      if not ev.deleted and ev.tags ~= nil and not string_list(ev.tags) then
+        vim.notify(string.format("calendric: %s: event #%d %q (%s): ignored invalid tags (expected a list of strings)", path, i, ev.title, ev.id), vim.log.levels.WARN)
+        ev.tags = nil
+      end
       list[#list + 1] = ev
     end
   end
@@ -127,16 +145,42 @@ local function decode(raw, path)
 end
 
 local function write_atomic(path, content)
-  local tmp = path .. ".tmp"
-  local f, err = io.open(tmp, "wb")
-  if not f then
+  local stat, err, code = uv.fs_lstat(path)
+  if stat and stat.type == "link" then
+    local target
+    target, err = uv.fs_realpath(path)
+    if not target then
+      return nil, err
+    end
+    path = target
+    stat, err, code = uv.fs_stat(path)
+  end
+  if not stat and code ~= "ENOENT" then
     return nil, err
   end
-  f:write(content)
-  f:close()
-  local ok, rerr = uv.fs_rename(tmp, path)
+
+  local tmp = string.format("%s.tmp.%d.%s", path, uv.os_getpid(), tostring(uv.hrtime()))
+  local fd, open_err = uv.fs_open(tmp, "wx", stat and 384 or 438)
+  if not fd then
+    return nil, open_err
+  end
+  local written, write_err = uv.fs_write(fd, content, 0)
+  local ok, close_err = uv.fs_close(fd)
+  if written ~= #content or not ok then
+    uv.fs_unlink(tmp)
+    return nil, write_err or close_err or ("short write: " .. tmp)
+  end
+  if stat then
+    ok, err = uv.fs_chmod(tmp, bit.band(stat.mode, 511))
+    if not ok then
+      uv.fs_unlink(tmp)
+      return nil, err
+    end
+  end
+  ok, err = uv.fs_rename(tmp, path)
   if not ok then
-    return nil, rerr
+    uv.fs_unlink(tmp)
+    return nil, err
   end
   return true
 end
