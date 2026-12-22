@@ -418,4 +418,77 @@ T["a non-string updated is warned about and does not break saving"] = function()
   eq((entries(path)), { "N New", "O Other", "l Live2", "t Table" })
 end
 
+T["a tombstone whose start is not a string does not break saving and is kept"] = function()
+  local store, dir = H.store()
+  local path = dir .. "/default/2026.json"
+  local function tomb(id, start)
+    return { id = id, deleted = true, start = start, updated = "2099-01-01T00:00:00Z" }
+  end
+  H.write(path, vim.json.encode({ events = { tomb("z", 20261201), tomb("y", { 1 }), tomb("x", true), tomb("w", "2026-12-01"), tomb("v") } }))
+  assert(store:add(H.event({ id = "N", title = "New", start = "2026-12-22" })))
+  local function starts()
+    local out = {}
+    for i, ev in ipairs(vim.json.decode(H.read(path)).events) do
+      out[i] = { ev.id, ev.start }
+    end
+    return out
+  end
+  eq(starts(), { { "v" }, { "x", true }, { "y", { 1 } }, { "z", 20261201 }, { "w", "2026-12-01" }, { "N", "2026-12-22" } })
+  -- Merging with an external rewrite
+  H.write(path, vim.json.encode({ events = { tomb("z", 20261202) } }))
+  assert(store:add(H.event({ id = "O", title = "Other", start = "2026-12-23" })))
+  eq(starts(), { { "v" }, { "x", true }, { "y", { 1 } }, { "z", 20261202 }, { "w", "2026-12-01" }, { "N", "2026-12-22" }, { "O", "2026-12-23" } })
+end
+
+T["the same id in two files of a calendar is warned about once, naming both"] = function()
+  local store, dir = H.store()
+  local function put(name, events)
+    H.write(dir .. "/default/" .. name .. ".json", vim.json.encode({ events = events }))
+  end
+  put("2025", { { id = "q", title = "Old", start = "2025-12-31" }, { id = "r", title = "Year", start = "2025-12-30" } })
+  put("2026", { { id = "q", title = "New", start = "2026-12-31" }, { id = "gone", deleted = true, start = "2026-01-01", updated = "2099-01-01T00:00:00Z" } })
+  put("recurring", { { id = "r", title = "Rec", start = "2025-12-30", rrule = "FREQ=YEARLY" }, { id = "gone", title = "Moved", start = "2026-01-01", rrule = "FREQ=YEARLY" } })
+  local _, notified = capture(function()
+    for _ = 1, 2 do
+      store:recurring_events()
+      store:events_for_year(2026)
+      vim.wait(1200, function() return false end)
+      store:forget("default")
+    end
+  end)
+  local msgs = vim.tbl_map(function(n) return n[1] end, notified)
+  table.sort(msgs)
+  eq(msgs, {
+    "calendric: files default/2025.json and default/2026.json have events with the same id, only one of each is shown: q",
+    "calendric: files default/2025.json and default/recurring.json have events with the same id, only one of each is shown: r",
+  })
+end
+
+T["the same id in two files of a calendar: no warning while an event is being moved"] = function()
+  local store, dir = H.store()
+  local ev = H.event({ id = "M", start = "2026-12-22" })
+  assert(store:add(ev))
+  store:events_for_year(2027)
+  local other = H.store({ dir = dir })
+  other:events_for_year(2027)
+  local function moved(over)
+    return vim.tbl_extend("force", vim.deepcopy(ev), over)
+  end
+  local _, notified = capture(function()
+    -- Another instance moves it; this one sees the destination first and the source a little later
+    assert(other:update(moved({ start = "2027-01-02" })))
+    store:refresh("default", 2027)
+    vim.wait(200, function() return false end)
+    store:refresh("default", 2026)
+    -- our own moves: back, and to recurring.json
+    assert(store:update(moved({ updated = "2099-01-01T00:00:00Z" })))
+    assert(store:update(moved({ rrule = "FREQ=DAILY", updated = "2099-01-01T00:00:01Z" })))
+    for _, key in ipairs({ 2026, 2027, "recurring" }) do
+      store:refresh("default", key)
+    end
+    vim.wait(1200, function() return false end)
+  end)
+  eq(notified, {})
+end
+
 return T

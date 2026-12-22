@@ -172,7 +172,7 @@ function Watch:_process()
         warn(select(2, store:refresh(key, tonumber(year))))
       elseif name == "recurring.json" then
         if store.refresh_recurring then -- defined for recurring events (M5)
-          store:refresh_recurring(key)
+          warn(select(2, store:refresh_recurring(key)))
         end
       elseif name == "" then
         self:_refresh_all(key)

@@ -5,7 +5,7 @@ local date = require("calendric.date")
 local lock = require("calendric.storage.lock")
 
 local TOMBSTONE_DAYS = 30
-local SHARED_CHECK_MS = 1000 -- how long an id may be in two calendars (an event being moved) before it is warned about
+local SHARED_CHECK_MS = 1000 -- how long an id may be in two files (an event being moved) before it is warned about
 
 local Store = {}
 Store.__index = Store
@@ -38,9 +38,12 @@ end
 
 local function sorted(events)
   local list = vim.list_slice(events)
+  local function key(ev) -- the start of a tombstone is not validated
+    return type(ev.start) == "string" and ev.start or ""
+  end
   table.sort(list, function(a, b)
-    if (a.start or "") ~= (b.start or "") then
-      return (a.start or "") < (b.start or "")
+    if key(a) ~= key(b) then
+      return key(a) < key(b)
     end
     return a.id < b.id
   end)
@@ -262,7 +265,8 @@ function M.new(opts)
     raw = {}, -- raw[cal][year] = file contents last read or written (nil for a missing file)
     bad = {}, -- bad[cal][year] = invalid and duplicate entries of the file (not loaded, written back as is)
     needed = {}, -- years requested from events_for_year (year -> true)
-    shared_warned = {}, -- ids already reported as being in two calendars (report only once)
+    needed_recurring = false, -- whether recurring_events was called
+    shared_warned = {}, -- ids already reported as being in two files (report only once)
     clock = os.time,
     on_change = nil, -- function(cal, year|nil): called after disk changes are applied to memory
     on_lock_wait = nil, -- function(): called once when a write starts waiting for an external lock to be released
@@ -364,7 +368,7 @@ local function prepare(ev, cal, year)
   end
 end
 
--- Warn about ids that are live in two calendars. Checked a little later, because an event moved by another program is in
+-- Warn about ids that are live in two files. Checked a little later, because an event moved by another program is in
 -- both until its old file is written and reloaded too
 function Store:_check_shared(id, a, b)
   if self.shared then
@@ -386,13 +390,19 @@ function Store:_check_shared(id, a, b)
       end
       return sets[list][sid]
     end
-    local pairs_of = {} -- "a and b" -> ids
+    local pairs_of = {} -- "calendars a and b" | "files a/2025.json and a/2026.json" -> ids
     for sid, w in pairs(shared) do
       if live(sid, w[1]) and live(sid, w[2]) then
         self.shared_warned[sid] = true
-        local names = { w[1].cal, w[2].cal }
+        local kind, names = "calendars ", { w[1].cal, w[2].cal }
+        if names[1] == names[2] then
+          kind = "files "
+          for i = 1, 2 do
+            names[i] = w[i].cal .. "/" .. vim.fs.basename(self:path(w[i].cal, w[i].year))
+          end
+        end
         table.sort(names)
-        local key = table.concat(names, " and ")
+        local key = kind .. table.concat(names, " and ")
         pairs_of[key] = pairs_of[key] or {}
         table.insert(pairs_of[key], sid)
       end
@@ -401,7 +411,7 @@ function Store:_check_shared(id, a, b)
       table.sort(list)
       local more = #list > 5 and string.format(" and %d more", #list - 5) or ""
       vim.notify(
-        string.format("calendric: calendars %s have events with the same id, only one of each is shown: %s%s", names, table.concat(list, ", ", 1, math.min(#list, 5)), more),
+        string.format("calendric: %s have events with the same id, only one of each is shown: %s%s", names, table.concat(list, ", ", 1, math.min(#list, 5)), more),
         vim.log.levels.WARN
       )
     end
@@ -459,7 +469,7 @@ function Store:_set_file(cal, year, raw, all, merge, bad)
     else
       live[#live + 1] = ev
       local other = self.loc[id]
-      if other and other.cal ~= cal and not self.shared_warned[id] then
+      if other and (other.cal ~= cal or other.year ~= year) and not self.shared_warned[id] then
         self:_check_shared(id, other, where)
       end
       self.loc[id] = where
@@ -495,6 +505,7 @@ end
 --- Recurring masters of all calendars (recurring.json). Returns: events, errors
 function Store:recurring_events()
   local out, errs = {}, {}
+  self.needed_recurring = true
   for _, cal in ipairs(self:calendars()) do
     local list, err = self:load_year(cal, "recurring")
     if list then
@@ -804,13 +815,15 @@ function Store:batch(files, fn)
   return res, rerr
 end
 
--- A file changed that is not loaded (new, or skipped before): load it if a year requested so far needs it.
+-- A file changed that is not loaded (new, or skipped before): load it if a year requested so far needs it
+-- (recurring.json: if recurring events were requested).
 -- Returns: loaded(bool) | nil, err
 function Store:_load_needed(cal, year)
-  if type(year) ~= "number" or not uv.fs_stat(self:path(cal, year)) then
+  local rec = year == "recurring"
+  if rec and not self.needed_recurring or not uv.fs_stat(self:path(cal, year)) then
     return false
   end
-  local own = self.needed[year] or self.needed[year + 1]
+  local own = rec or self.needed[year] or self.needed[year + 1]
   local list, err = self:load_year(cal, year, nil, function(raw)
     if own then
       return true

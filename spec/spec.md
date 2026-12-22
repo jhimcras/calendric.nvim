@@ -386,7 +386,7 @@ require("calendric").setup({
 - Entries that cannot be loaded (e.g. no `id` or an invalid date) are skipped with a warning and written back unchanged on save.
 - An `id` is unique within the storage root:
   - Live entries with the same `id` in one file: only the newest (`updated`; the first one on a tie) is shown, with a warning, and the others are kept in the file. When the shown one is deleted or moved to another file, the others are loaded under new ids. A live entry and a tombstone with the same `id` are not duplicates (§6.6).
-  - The same `id` in two calendars: only one of the events is shown, with one warning naming both calendars. An event that is in both only briefly while it is being moved is not warned about.
+  - The same `id` in two calendars, or in two files of one calendar (year files, `recurring.json`): only one of the events is shown, with one warning naming both calendars or files. An event that is in both only briefly while it is being moved is not warned about.
 - On save, events are sorted by `start` then `id` and indented, to keep git diffs friendly. Only changed year files are rewritten.
 
 ### 6.3 Recurring event storage (`recurring.json`)
@@ -410,7 +410,7 @@ require("calendric").setup({
 - Events are debounced by 100ms, and the plugin's own writes (last saved mtime/hash match) are ignored.
 - As a fallback for environments without `fs_event` (some network file systems), check mtime on `FocusGained`/`BufEnter`.
 - On a detected change, only the changed year files are reloaded → only the changed date range is re-rendered. Creation/deletion of year files is also detected.
-- A changed year file that has not been loaded (e.g. a new file of an old year) is loaded only if a year shown so far needs it (§6.2).
+- A changed year file that has not been loaded (e.g. a new file of an old year) is loaded only if a year shown so far needs it (§6.2). A `recurring.json` that could not be read is loaded once it is repaired.
 - While the root directory is missing, its nearest existing ancestor is watched instead, only for the next directory on the way to the root. Once the root exists, only the root and the calendar directories are watched.
 
 ### 6.6 Conflict handling

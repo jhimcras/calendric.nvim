@@ -265,4 +265,54 @@ T["screen: events of a new root and of a new old-year file appear without a key 
   child.stop()
 end
 
+T["a corrupt recurring.json is loaded when it is repaired; while still corrupt it is warned about"] = function()
+  local store, dir = H.store()
+  local path = dir .. "/default/recurring.json"
+  H.write(path, "{bad")
+  local calls, msgs, orig = {}, {}, vim.notify
+  store.on_change = function(cal, year)
+    calls[#calls + 1] = { cal, year }
+  end
+  eq(#select(2, store:recurring_events()), 1)
+  local w = watch.start(store)
+  vim.notify = function(m)
+    msgs[#msgs + 1] = m
+  end
+  local ok, err = pcall(function()
+    H.write(path, "{still bad")
+    assert(wait(function() return #msgs > 0 end))
+    settle()
+    eq({ #msgs, calls }, { 1, {} })
+    assert(msgs[1]:find("recurring.json: invalid JSON", 1, true), msgs[1])
+    H.write(path, file({ { id = "R", title = "r", start = "2026-11-02", rrule = "FREQ=DAILY" } }))
+    assert(wait(function() return #calls > 0 end))
+    settle()
+    eq({ #msgs, calls }, { 1, { { "default", "recurring" } } })
+    eq(store:recurring_events()[1].title, "r")
+  end)
+  vim.notify = orig
+  w:stop()
+  assert(ok, err)
+end
+
+T["screen: recurring events appear without a key press once a corrupt recurring.json is repaired"] = function()
+  local dir = H.tmpdir()
+  local path = dir .. "/default/recurring.json"
+  H.write(path, "{bad")
+  local child = MiniTest.new_child_neovim()
+  child.start({ "-u", "tests/minimal_init.lua" }, { nvim_executable = vim.v.progpath })
+  child.o.columns, child.o.lines = 120, 40
+  child.lua(string.format('vim.notify = function() end; require("calendric").setup({ timezone = "Asia/Seoul", storage = { dir = %q } })', dir))
+  child.cmd("Calendric")
+  child.cmd("Calendric goto 2026-12-22")
+  local function shown()
+    return table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("Standup", 1, true) ~= nil
+  end
+  eq(shown(), false)
+  H.write(path, file({ { id = "R", title = "Standup", start = "2026-12-22", rrule = "FREQ=DAILY" } }))
+  local ok = wait(shown)
+  child.stop()
+  eq(ok, true)
+end
+
 return T
