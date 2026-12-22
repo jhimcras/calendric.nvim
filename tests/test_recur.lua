@@ -231,4 +231,61 @@ T["recurring.json watch: applies only external edits, ignores our own writes"] =
   w:stop()
 end
 
+T["invalid recurrence diagnostics survive retries and identify skipped masters"] = function()
+  local _, err = recur.normalize("FREQ=HOURLY")
+  eq(err, "unsupported FREQ: HOURLY")
+  local _, retry = recur.normalize("FREQ=HOURLY")
+  eq(retry, err)
+  for _, rule in ipairs({
+    "FREQ=DAILY;COUNT=3;UNTIL=20261231",
+    "BYDAY=2TU;FREQ=WEEKLY",
+    "FREQ=DAILY;BYDAY=-2FR",
+  }) do
+    eq(recur.normalize(rule), nil)
+  end
+  local notify, warning = vim.notify, nil
+  vim.notify = function(msg, level)
+    warning = { msg, level }
+  end
+  local m = model.new()
+  local ok, added = pcall(m.add, m, rec("2026-12-22", "FREQ=HOURLY", { title = "Hourly ping" }))
+  vim.notify = notify
+  eq(ok, true)
+  eq(added, nil)
+  eq(m:get("R"), nil)
+  eq(warning, { 'calendric: skipping "Hourly ping" (R): unsupported FREQ: HOURLY', vim.log.levels.WARN })
+end
+
+T["describes recurrence positions and signed ordinals"] = function()
+  eq(recur.describe("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1"), "매월 월요일,화요일,수요일,목요일,금요일 중 마지막")
+  eq(recur.describe("FREQ=MONTHLY;BYDAY=-2FR"), "매월 끝에서 2번째 금요일")
+  eq(recur.describe("FREQ=YEARLY;BYYEARDAY=-2"), "매년 연중 끝에서 2번째 날")
+  eq(recur.describe("FREQ=YEARLY;BYWEEKNO=2"), "매년 연중 2번째 주")
+end
+
+T["first match checks long intervals, impossible filters and exact UNTIL"] = function()
+  eq(recur.first(rec("2026-12-22", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30")), nil)
+  eq(recur.first(rec("2027-12-22", "FREQ=YEARLY;INTERVAL=101;BYMONTH=2;BYMONTHDAY=29")), date.parse_iso("2128-02-29"))
+  eq(recur.first(rec("2026-12-22T09:30", "FREQ=DAILY;UNTIL=20261222T003000Z", { tz = "Asia/Seoul" })), date.parse_iso("2026-12-22"))
+  eq(recur.first(rec("2026-12-22T09:30", "FREQ=DAILY;UNTIL=20261222T002959Z", { tz = "Asia/Seoul" })), nil)
+end
+
+T["recurring holiday counts re-place sensitive events and deduplicate adjacent expansions"] = function()
+  local m = model.new({ holiday_calendars = { "holidays" } })
+  local j = date.parse_iso("2026-12-31")
+  m:add(rec("2026-12-30", "FREQ=DAILY;COUNT=5", { id = "standup", skip_weekend = "weekend+holiday" }))
+  m:expand_range(j, j + 1)
+  eq(#m:events_on(j), 1)
+  for _, id in ipairs({ "h1", "h2" }) do
+    m:add(rec("2026-12-31", "FREQ=YEARLY", { id = id, calendar = "holidays" }))
+  end
+  eq(m.hdays[j], 2)
+  eq(#m:events_on(j), 2)
+  m:remove("h1")
+  eq(m:events_on(j)[1]._occ, "h2")
+  m:remove("h2")
+  eq(m.hdays[j], nil)
+  eq(m:events_on(j)[1]._occ, "standup")
+end
+
 return T

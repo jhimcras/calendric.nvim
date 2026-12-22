@@ -596,6 +596,10 @@ end
 
 -- Save the edited ev. If base, as of when editing started, was changed externally, ask whether to overwrite or cancel (§6.6). Calls done() once saved
 local function save_edit(s, base, ev, is_new, ctx, buf, done)
+  if ev.rrule and not require("calendric.recur").first(ev) then
+    vim.notify("calendric: rrule produces no occurrences", vim.log.levels.ERROR)
+    return
+  end
   local function save(as_new)
     local ok, serr = require("calendric.actions").save(s, ev, as_new, ctx)
     if not ok then

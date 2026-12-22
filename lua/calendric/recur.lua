@@ -6,6 +6,9 @@ local M = {}
 local WD = { SU = 0, MO = 1, TU = 2, WE = 3, TH = 4, FR = 5, SA = 6 }
 local FREQS = { DAILY = true, WEEKLY = true, MONTHLY = true, YEARLY = true }
 local floor = math.floor
+-- Number of periods per Gregorian cycle for each frequency.
+local CYCLE = { DAILY = 146097, WEEKLY = 20871, MONTHLY = 4800, YEARLY = 400 }
+local MAX_JDN = date.ymd(9999, 12, 31)
 
 local function ints(v, lo, hi, name)
   local out = {}
@@ -40,12 +43,16 @@ local parsed = {}
 
 --- "FREQ=MONTHLY;BYDAY=-1FR" -> rule | nil, err
 function M.parse(str)
-  if parsed[str] ~= nil then
-    return parsed[str] or nil, parsed[str] == false and "invalid rrule: " .. str or nil
+  if type(str) ~= "string" then
+    return nil, "rrule must be a string"
   end
-  local r, err = M._parse(str)
-  parsed[str] = r or false
-  return r, err
+  local entry = parsed[str]
+  if not entry then
+    local rule, err = M._parse(str)
+    entry = { rule = rule, err = err }
+    parsed[str] = entry
+  end
+  return entry.rule, entry.err
 end
 
 function M._parse(str)
@@ -104,6 +111,16 @@ function M._parse(str)
   end
   if not r.freq then
     return nil, "FREQ is required"
+  end
+  if r.count and r.until_ then
+    return nil, "rrule COUNT and UNTIL cannot be combined"
+  end
+  if r.freq == "DAILY" or r.freq == "WEEKLY" or (r.freq == "YEARLY" and r.byweekno) then
+    for _, b in ipairs(r.byday or {}) do
+      if b.n then
+        return nil, "ordinal BYDAY is not allowed with " .. (r.byweekno and r.freq == "YEARLY" and "BYWEEKNO" or ("FREQ=" .. r.freq))
+      end
+    end
   end
   return r
 end
@@ -232,6 +249,7 @@ function M.expand(ev, from, to, opts)
   end
 
   local lo = from - dur
+  local first_only = opts and opts.first
   local n = 0
   if not r.count and lo > d0 then
     if freq == "DAILY" then
@@ -272,7 +290,9 @@ function M.expand(ev, from, to, opts)
   local out, count, last, seen = {}, 0, nil, d0
   while true do
     local ps, pe = period(n)
-    if ps - 7 > to or (last_only and ps - seen > 146097 * I) then
+    -- Period zero may start before DTSTART, so also inspect its next cycle.
+    if (first_only and (n > CYCLE[freq] or ps > to or (u and ps > u.jdn + (u.utc and 1 or 0))))
+      or ps - 7 > to or (last_only and ps - seen > 146097 * I) then
       break
     end
     local cands = {}
@@ -295,13 +315,15 @@ function M.expand(ev, from, to, opts)
     for _, j in ipairs(cands) do
       if j >= d0 then
         if (r.count and count >= r.count) or past_until(j) then
-          if last_only then
+          if last_only or first_only then
             return last
           end
           return out
         end
         count, seen = count + 1, j
-        if last_only then
+        if first_only and j <= to then
+          return j
+        elseif last_only then
           if next(ex) == nil or not ex[date.format(j)] then
             last = j
           end
@@ -315,10 +337,18 @@ function M.expand(ev, from, to, opts)
     end
     n = n + 1
   end
-  if last_only then
+  if last_only or first_only then
     return last
   end
   return out
+end
+
+--- First matching start date, ignoring exception dates. Nil when no recurrence can occur.
+function M.first(ev)
+  local start = date.parse_iso(ev.start or "")
+  if start and M.parse(ev.rrule) then
+    return M.expand(ev, start, MAX_JDN, { first = true, all = true })
+  end
 end
 
 local WINDOW = 3660
@@ -421,6 +451,16 @@ end
 
 local DAY_NAMES = { [0] = "일", "월", "화", "수", "목", "금", "토" }
 
+local function ordinal_name(n)
+  if n == -1 then
+    return "마지막"
+  end
+  if n < 0 then
+    return "끝에서 " .. -n .. "번째"
+  end
+  return n .. "번째"
+end
+
 --- Human-readable recurrence rule, in Korean (e.g. "매주 수요일" = every Wednesday)
 function M.describe(rrule)
   local r = M.parse(rrule or "")
@@ -438,9 +478,18 @@ function M.describe(rrule)
   end
   if r.byday then
     parts[#parts + 1] = table.concat(vim.tbl_map(function(b)
-      local n = b.n and (b.n == -1 and "마지막 " or (b.n .. "번째 ")) or ""
+      local n = b.n and (ordinal_name(b.n) .. " ") or ""
       return n .. DAY_NAMES[b.wd] .. "요일"
     end, r.byday), ",")
+  end
+  if r.byyearday then
+    parts[#parts + 1] = "연중 " .. table.concat(vim.tbl_map(ordinal_name, r.byyearday), ", ") .. " 날"
+  end
+  if r.byweekno then
+    parts[#parts + 1] = "연중 " .. table.concat(vim.tbl_map(ordinal_name, r.byweekno), ", ") .. " 주"
+  end
+  if r.bysetpos then
+    parts[#parts + 1] = "중 " .. table.concat(vim.tbl_map(ordinal_name, r.bysetpos), ", ")
   end
   if r.count then
     parts[#parts + 1] = "(" .. r.count .. "회)"

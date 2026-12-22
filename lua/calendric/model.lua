@@ -39,7 +39,7 @@ function Model:_skips(ev, d)
   if not sk then
     return false
   end
-  return date.is_weekend(d) or (sk == "weekend+holiday" and self.hdays[d] ~= nil)
+  return date.is_weekend(d) or (sk == "weekend+holiday" and not self.hcals[ev.calendar] and self.hdays[d] ~= nil)
 end
 
 -- If holiday calendar events were added/removed in [s, e], update the holiday dates and re-place the overlapping holiday-sensitive events
@@ -139,7 +139,7 @@ function Model:add(ev)
   end
   self.events[ev.id] = ev
   self.info[ev.id] = { s = s, e = e, time = time, time2 = time2, ds = ds, de = de }
-  if ev.skip_weekend == "weekend+holiday" then
+  if ev.skip_weekend == "weekend+holiday" and not self.hcals[ev.calendar] then
     self.hsens[ev.id] = true
   end
   self:_invalidate(s, e)
@@ -172,7 +172,7 @@ function Model:add(ev)
       end
     end
   end
-  if self.hcals[ev.calendar] and not ev._occ then
+  if self.hcals[ev.calendar] then
     self:_holiday_changed(s, e, 1)
   end
   return s, e
@@ -203,6 +203,11 @@ end
 
 --- Add a recurring master (replacing the same id). Creates occurrences for months already expanded.
 function Model:add_master(m)
+  local rule, err = recur.parse(m.rrule)
+  if not rule then
+    vim.notify(string.format("calendric: skipping %q (%s): %s", m.title, m.id, err), vim.log.levels.WARN)
+    return nil, err
+  end
   self:remove(m.id)
   self.masters[m.id] = m
   for key in pairs(self.exp_months) do
@@ -272,7 +277,7 @@ function Model:remove(id)
   local ev = self.events[id]
   self.events[id], self.info[id], self.hsens[id] = nil, nil, nil
   self:_invalidate(info.s, info.e)
-  if ev and self.hcals[ev.calendar] and not ev._occ then
+  if ev and self.hcals[ev.calendar] then
     self:_holiday_changed(info.s, info.e, -1)
   end
   return info.s, info.e
