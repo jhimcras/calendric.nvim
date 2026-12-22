@@ -50,6 +50,17 @@ function M.set_keymaps(s)
     for other in pairs(lhss) do
       prefix = prefix or (other ~= lhs and vim.startswith(other, lhs))
     end
+    local name = lhs:lower()
+    if name:match("^<.*mouse>$") or name:match("^<scrollwheel.*>$") then
+      local action, key = fn, vim.keycode(lhs)
+      fn = function()
+        if vim.fn.getmousepos().winid == s.win then
+          action()
+        else
+          vim.api.nvim_feedkeys(key, "in", false)
+        end
+      end
+    end
     vim.keymap.set("n", lhs, fn, { buffer = s.buf, nowait = not prefix, silent = true })
   end
   for lhs, fn in pairs(s.vis and visual or {}) do
@@ -96,6 +107,7 @@ function M.open(opts)
   s.view = saved.view or s.view
   s.panel_on = saved.panel
   if saved.hide_weekend ~= nil then
+    s.hide_weekend_override = saved.hide_weekend
     config.options.hide_weekend = saved.hide_weekend
   end
   local st = opts.state

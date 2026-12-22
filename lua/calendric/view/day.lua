@@ -28,14 +28,16 @@ function M.detail(s_model, store, ev, opts)
       if multi == nil then
         multi = info.e > info.s
       end
-      return (multi and (d1 .. " ") or "") .. a .. (b ~= a and ("-" .. (multi and (d2 .. " ") or "") .. b) or "") .. " " .. label
+      return (multi and (d1 .. " ") or "") .. a .. ((b ~= a or d1 ~= d2) and ("-" .. (multi and (d2 .. " ") or "") .. b) or "") .. " " .. label
     end
     local at = week.stamp_utc(info.ds, zone) -- abbreviations follow the event's start time (DST)
     lines[#lines + 1] = range(t1, t2, week.abbr(zone, at))
     for _, z in ipairs(opts.extra_timezones or {}) do
       local a, b = tz.convert(info.ds, zone, z), tz.convert(info.de, zone, z)
       if a and b then
-        lines[#lines + 1] = range(hhmm_of(a), hhmm_of(b), week.abbr(z, at))
+        local d1, d2 = a:sub(1, 10), b:sub(1, 10)
+        local show_dates = d1 ~= d2 or d1 ~= info.ds:sub(1, 10) or d2 ~= info.de:sub(1, 10)
+        lines[#lines + 1] = range(hhmm_of(a), hhmm_of(b), week.abbr(z, at), d1, d2, show_dates)
       end
     end
     if ev.tz and ev.tz ~= zone then
@@ -210,7 +212,8 @@ function M.build(opts)
     o.col_header = { "일정" }
   end
   local r = week.build(o)
-  local off = tz.offset_at(opts.local_tz, os.time())
+  local at = week.stamp_utc(date.format(j) .. "T12:00", opts.local_tz) or os.time()
+  local off = tz.offset_at(opts.local_tz, at)
   local g = highlight.weekday_group(date.weekday(j))
   local wd_text = g and ("%#" .. g .. "#" .. DAYS[date.weekday(j)] .. "%#CalendricHeader#") or DAYS[date.weekday(j)]
   -- Highlight the date with CalendricToday if it is today
@@ -219,7 +222,7 @@ function M.build(opts)
     "%%#CalendricHeader# %s %s%%=%s %s%s ",
     date_text,
     wd_text,
-    week.abbr(opts.local_tz),
+    week.abbr(opts.local_tz, at),
     off >= 0 and "+" or "-",
     os.date("!%H:%M", math.abs(off))
   )

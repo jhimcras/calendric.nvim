@@ -829,4 +829,16 @@ T["TODO events: checkbox mark, checked ones slightly dimmed"] = function()
   end
 end
 
+T["overlap groups display the count that does not fit horizontally"] = function()
+  local events = {}
+  for i = 1, 20 do
+    events[i] = ev(tostring(i), "Meeting", "2026-11-03T10:00", "2026-11-03T11:00")
+  end
+  local r = build(events, { width = 120 })
+  local lines = table.concat(r.lines, "\n")
+  local _, count = lines:gsub("•", "")
+  eq(count, 6)
+  eq(lines:find("+14", 1, true) ~= nil, true)
+end
+
 return T

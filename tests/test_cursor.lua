@@ -95,4 +95,13 @@ T["goto to a weekend date switches to the day view"] = function()
   eq(c.date, "2026-11-14")
 end
 
+T["day and week steps stop at the representable date boundaries"] = function()
+  for _, dir in ipairs({ "left", "up" }) do
+    eq(mv("0000-01-01", dir), "0000-01-01")
+  end
+  for _, dir in ipairs({ "right", "down" }) do
+    eq(mv("9999-12-31", dir), "9999-12-31")
+  end
+end
+
 return T

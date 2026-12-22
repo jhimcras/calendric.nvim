@@ -233,6 +233,28 @@ T["wheel: the day view scrolls while keeping the date and moves the cursor to a 
   child.stop()
 end
 
+T["mouse events over another split use Neovim's default behavior"] = function()
+  start()
+  local cal = child.api.nvim_get_current_win()
+  child.cmd("rightbelow vnew")
+  local other = child.api.nvim_get_current_win()
+  local lines = {}
+  for n = 1, 100 do
+    lines[n] = "line " .. n
+  end
+  child.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  child.api.nvim_set_current_win(cal)
+  local pos = child.fn.screenpos(other, 4, 1)
+  local before = child.fn.getwininfo(cal)[1].topline
+  child.api.nvim_input_mouse("wheel", "down", "", 0, pos.row - 1, pos.col - 1)
+  child.lua("vim.wait(50)")
+  eq(child.fn.getwininfo(other)[1].topline > 1, true)
+  eq(child.fn.getwininfo(cal)[1].topline, before)
+  press(pos)
+  eq(child.api.nvim_get_current_win(), other)
+  child.stop()
+end
+
 T["click mappings can be disabled/changed via config.keymaps"] = function()
   start("{ keymaps = { click = false, double_click = false } }")
   eq(child.lua_get([[vim.fn.maparg("<LeftMouse>", "n")]]), "")

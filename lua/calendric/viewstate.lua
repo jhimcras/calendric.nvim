@@ -1,5 +1,5 @@
 -- Display settings remembered across openings and Neovim restarts: <storage dir>/view.json
--- { view = "month"|"week"|"day", panel = bool, hide_weekend = bool }
+-- { view = "month"|"week"|"day", panel = bool, hide_weekend_override = bool }
 local M = {}
 
 local function path()
@@ -24,8 +24,9 @@ function M.load()
   if type(st.panel) == "boolean" then
     out.panel = st.panel
   end
-  if type(st.hide_weekend) == "boolean" then
-    out.hide_weekend = st.hide_weekend
+  -- Older files saved the configured default and explicit toggles under the same key.
+  if type(st.hide_weekend_override) == "boolean" then
+    out.hide_weekend = st.hide_weekend_override
   end
   return out
 end
@@ -41,7 +42,7 @@ function M.save(s)
   f:write(vim.json.encode({
     view = s.view,
     panel = s.panel_on == true,
-    hide_weekend = require("calendric.config").options.hide_weekend,
+    hide_weekend_override = s.hide_weekend_override,
   }))
   f:close()
 end

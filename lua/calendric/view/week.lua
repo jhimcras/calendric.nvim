@@ -100,6 +100,7 @@ end
 ---        emphasis = set of event ids to emphasize in the detail panel }
 function M.build(opts)
   local model, cj = opts.model, require("calendric.cursor").jdn(opts.cursor)
+  local header_at = M.stamp_utc(date.format(cj) .. "T12:00", opts.local_tz)
   local days, items = opts.days, nil
   if not days then
     local wk = date.week_start(cj, opts.week_start)
@@ -194,7 +195,7 @@ function M.build(opts)
   push(rule("┌", "┬", "┐", all))
   if opts.col_header then
     local hdr = tz_cells(function(i)
-      return M.abbr(zs[i])
+      return M.abbr(zs[i], header_at)
     end)
     hdr[#hdr + 1] = { text = layout.fit(opts.col_header[1], widths[1]), group = "CalendricHeader" }
     if panel then
@@ -320,7 +321,7 @@ function M.build(opts)
       now_slot = i
     end
   end
-  local stamp_day = date.format(days[1])
+  local stamp_day = date.format(cj)
   local slot_row, slot_at = {}, {} -- slot_at[row] = { m, evs[ci] }
   local slot_sub = {} -- ["slotrow:col"] = { {x1, x2, ev, lane} } (cells per overlap lane, display column offsets within the cell)
   local slot_lanes = {} -- ["slotrow:col"] = { [lane] = {b1, b2} } (byte offsets within the cell per overlap lane)
@@ -435,11 +436,12 @@ function M.build(opts)
 
   local header = { "%#CalendricHeader#" }
   for i = 1, #zs do
-    header[#header + 1] = " " .. layout.fit(M.abbr(zs[i]), TZ_W)
+    header[#header + 1] = " " .. layout.fit(M.abbr(zs[i], header_at), TZ_W)
   end
   for ci, j in ipairs(days) do
     local g = highlight.weekday_group(date.weekday(j))
-    local label = layout.fit(DAYS[date.weekday(j)] .. " " .. select(3, date.to_ymd(j)), widths[ci])
+    local label = j >= date.MIN_JDN and j <= date.MAX_JDN and (DAYS[date.weekday(j)] .. " " .. select(3, date.to_ymd(j))) or ""
+    label = layout.fit(label, widths[ci])
     if j == opts.today then
       -- Today: CalendricToday on the text only, so the underline does not extend into the padding
       local text = label:gsub("%s+$", "")
@@ -488,6 +490,9 @@ function M.build(opts)
             end
           end
           lane = r - first_allday + 1
+        end
+        if days[ci] < date.MIN_JDN or days[ci] > date.MAX_JDN then
+          return nil
         end
         return { jdn = days[ci], slot = slot_at[r] and slot_at[r].m or nil, lane = lane, ev = ev }
       end

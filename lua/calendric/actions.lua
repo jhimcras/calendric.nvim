@@ -1292,6 +1292,7 @@ function M.toggle_weekend()
   end
   local o = require("calendric.config").options
   o.hide_weekend = not o.hide_weekend
+  s.hide_weekend_override = o.hide_weekend
   require("calendric.viewstate").save(s)
   require("calendric.cursor").snap(s.cursor, cursor_opts(s))
   require("calendric.render").draw(s)
@@ -1576,11 +1577,12 @@ function M.detail()
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     local win = vim.api.nvim_open_win(buf, false, {
-      relative = "editor",
-      width = math.min(width, vim.o.columns - 4),
-      height = math.min(#lines, vim.o.lines - 4),
-      row = 2,
-      col = 2,
+      relative = "win",
+      win = s.win,
+      width = math.min(width, math.max(1, vim.api.nvim_win_get_width(s.win) - 2)),
+      height = math.min(#lines, math.max(1, vim.api.nvim_win_get_height(s.win) - 2)),
+      row = 0,
+      col = 0,
       style = "minimal",
       border = o.border,
       focusable = false,

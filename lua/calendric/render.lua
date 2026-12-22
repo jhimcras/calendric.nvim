@@ -326,11 +326,11 @@ function M.update_header(s)
   if tw and s.widths and s.anchor then
     local idx = (tw.jdn - s.anchor) / 7 + 1 + (tw.off > 0 and 1 or 0)
     local wk = s.weeks[idx]
-    if wk then
+    local j = wk and month.first_day_jdn(wk.jdn, opts.week_start, opts.hide_weekend)
+    if j and j >= date.MIN_JDN and j <= date.MAX_JDN then
       local label, dl = month.fit_first_day_label(wk.jdn, opts.week_start, opts.hide_weekend, s.widths[1] - 1)
       local text = " " .. layout.fit(label, s.widths[1] - 1)
       -- Day numbers use weekday/Sat/Sun/today colors, month/year use CalendricMonth
-      local j = month.first_day_jdn(wk.jdn, opts.week_start, opts.hide_weekend)
       local g = j == date.today() and "CalendricToday" or highlight.weekday_group(date.weekday(j)) or "CalendricDay"
       dl = dl > 0 and math.min(dl, #text - 1) + 1 or 0
       -- The overlay hides the cursor/selection highlight of the first cell, so layer CalendricCursor/CalendricSelected when it is in this cell
@@ -772,7 +772,10 @@ function M.scroll(s, lines)
   local cwk = date.week_start(cj, require("calendric.config").options.week_start)
   local best
   for _, w in ipairs(s.weeks) do
-    if w.base >= top and w.base + w.height - 1 <= bot and (not best or math.abs(w.jdn - cwk) < math.abs(best.jdn - cwk)) then
+    local j = w.jdn + (cj - cwk)
+    if j >= date.MIN_JDN and j <= date.MAX_JDN and w.base >= top and w.base + w.height - 1 <= bot
+      and (not best or math.abs(w.jdn - cwk) < math.abs(best.jdn - cwk))
+    then
       best = w
     end
   end

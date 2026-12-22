@@ -25,6 +25,8 @@ function M.ymd(y, m, d)
   return d + floor((153 * m2 + 2) / 5) + 365 * y2 + floor(y2 / 4) - floor(y2 / 100) + floor(y2 / 400) - 32045
 end
 
+M.MIN_JDN, M.MAX_JDN = M.ymd(0, 1, 1), M.ymd(9999, 12, 31)
+
 function M.to_ymd(jdn)
   local a = jdn + 32044
   local b = floor((4 * a + 3) / 146097)

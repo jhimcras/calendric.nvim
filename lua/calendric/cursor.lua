@@ -14,13 +14,9 @@ end
 
 -- While weekends are hidden, move a weekend date to the next Monday
 local function snap(j, opts)
-  if opts.hide_weekend and opts.view ~= "day" then
-    local w = date.weekday(j)
-    if w == 6 then
-      return j + 2
-    elseif w == 0 then
-      return j + 1
-    end
+  if opts.hide_weekend and opts.view ~= "day" and date.is_weekend(j) then
+    local monday = j + (date.weekday(j) == 6 and 2 or 1)
+    return monday <= date.MAX_JDN and monday or monday - 3
   end
   return j
 end
@@ -134,6 +130,9 @@ function M.move(c, dir, opts)
     j = snap(date.today(), opts)
   else
     error("unknown cursor move: " .. tostring(dir))
+  end
+  if j < date.MIN_JDN or j > date.MAX_JDN then
+    return c
   end
   c.date, c.slot, c.event_idx, c.unsnap, c.lane = date.format(j), slot, nil, nil, lane ~= 1 and lane or nil
   return c

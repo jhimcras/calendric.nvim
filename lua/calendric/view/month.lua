@@ -169,7 +169,9 @@ function M.build(opts)
       while ci <= ncol do
         local last, text, group, accent, lead, trail, bullet = ci, nil, nil, nil, false, false, nil
         local j = wk + cols[ci].off
-        if l == 1 then
+        if j < date.MIN_JDN or j > date.MAX_JDN then
+          emit(string.rep(" ", widths[ci]))
+        elseif l == 1 then
           local y, m, d = date.to_ymd(j)
           -- The 1st of each month also shows the month (with the year for January)
           local num = d == 1 and (d .. " " .. SHORT[m] .. (m == 1 and (" " .. y) or "")) or tostring(d)
@@ -199,10 +201,18 @@ function M.build(opts)
             if it.parts then
               -- Events overlapping in time: split the cell horizontally
               local n, W = #it.parts, widths[ci]
+              local count, overflow = n, nil
+              if W < 2 * n then
+                local reserve = math.min(W, #tostring(n) + 1)
+                count = math.floor((W - reserve) / 2)
+                overflow = layout.fit("+" .. (n - count), reserve)
+                W = W - reserve
+              end
               local x = 0
               sp.sub = {}
-              for k, pev in ipairs(it.parts) do
-                local w = math.floor(W / n) + (k <= W - math.floor(W / n) * n and 1 or 0)
+              for k = 1, count do
+                local pev = it.parts[k]
+                local w = math.floor(W / count) + (k <= W % count and 1 or 0)
                 local info = opts.model.info[pev.id]
                 local body = layout.title(pev)
                 if w - 1 >= 9 then
@@ -218,6 +228,13 @@ function M.build(opts)
                 emit(t, g)
                 sp.sub[#sp.sub + 1] = { x, x + w, pev }
                 x = x + w
+              end
+              if overflow then
+                if count == 0 then
+                  emit(string.rep(" ", W))
+                end
+                emit(overflow)
+                sp.sub[#sp.sub + 1] = { x, widths[ci], nil }
               end
               goto continue
             end
@@ -278,7 +295,11 @@ function M.build(opts)
                 end
               end
             end
-            return { jdn = wk.jdn + cols[ci].off, ev = ev }
+            local j = wk.jdn + cols[ci].off
+            if j >= date.MIN_JDN and j <= date.MAX_JDN then
+              return { jdn = j, ev = ev }
+            end
+            return nil
           end
           x = x + widths[ci] + 1
         end

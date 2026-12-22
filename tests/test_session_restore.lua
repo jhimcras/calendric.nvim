@@ -7,7 +7,7 @@ local child = MiniTest.new_child_neovim()
 -- Open with a restored session state while view.json says weekends are hidden
 local function open_restored(d)
   local dir = H.tmpdir()
-  H.write(dir .. "/view.json", vim.json.encode({ view = "month", panel = false, hide_weekend = true }))
+  H.write(dir .. "/view.json", vim.json.encode({ view = "month", panel = false, hide_weekend_override = true }))
   child.restart({ "-u", "tests/minimal_init.lua" })
   child.lua(string.format([[
     require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
@@ -40,7 +40,7 @@ end
 
 T["opening on a weekend today with hidden weekends snaps the cursor to Monday"] = function()
   local dir = H.tmpdir()
-  H.write(dir .. "/view.json", vim.json.encode({ view = "month", panel = false, hide_weekend = true }))
+  H.write(dir .. "/view.json", vim.json.encode({ view = "month", panel = false, hide_weekend_override = true }))
   child.restart({ "-u", "tests/minimal_init.lua" })
   child.lua(string.format([[
     local date = require("calendric.date")

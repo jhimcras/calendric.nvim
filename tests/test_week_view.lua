@@ -381,9 +381,9 @@ T["day view: detail tz abbreviations follow the event time, not now"] = function
     return day.detail(m, H.store(), m.events[id], o)
   end
   eq(detail("s")[2], "10:00-11:00 KST")
-  eq(detail("s")[3], "21:00-22:00 EDT")
+  eq(detail("s")[3], "2026-07-15 21:00-2026-07-15 22:00 EDT")
   eq(detail("s")[4], "21:00-22:00 EDT (America/New_York)")
-  eq(detail("w")[3], "21:00-22:00 EST")
+  eq(detail("w")[3], "2026-01-15 21:00-2026-01-15 22:00 EST")
   eq(detail("w")[4], "21:00-22:00 EST (America/New_York)")
 end
 
