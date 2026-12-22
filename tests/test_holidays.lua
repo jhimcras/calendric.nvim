@@ -56,19 +56,25 @@ T["merge: single-day holidays stay without end"] = function()
   eq(evs[1]["end"], nil)
 end
 
-T["replace_calendar: replaces even a read-only calendar, previous events and years are cleared"] = function()
+T["replace_calendar: replaces even a read-only calendar, clears given years without holidays, keeps other years"] = function()
   local store, dir = H.store({ calendars = { holidays = { readonly = true } } })
   eq(store:add(H.event({ calendar = "holidays" })), nil) -- regular writes are refused
   assert(store:replace_calendar("holidays", {
+    [2023] = holidays.to_events({ { date = "2023-03-01", localName = "옛 삼일절" } }),
     [2025] = holidays.to_events({ { date = "2025-01-01", localName = "신정" } }),
     [2026] = holidays.to_events({ { date = "2026-01-01", localName = "신정" } }),
   }))
   eq(#store:load_year("holidays", 2025), 1)
   assert(store:replace_calendar("holidays", {
+    [2025] = {},
+    [2027] = {},
     [2026] = holidays.to_events({ { date = "2026-03-01", localName = "삼일절" } }),
   }))
   local fresh = H.store({ dir = dir, calendars = { holidays = { readonly = true } } })
   eq(#fresh:load_year("holidays", 2025), 0)
+  eq(fresh:load_year("holidays", 2023)[1].title, "옛 삼일절")
+  eq(store:get("holiday-2023-03-01-1").title, "옛 삼일절")
+  eq(vim.fn.filereadable(dir .. "/holidays/2027.json"), 0) -- no empty file is created
   local list = fresh:load_year("holidays", 2026)
   eq(#list, 1)
   eq(list[1].title, "삼일절")
@@ -79,6 +85,39 @@ T["storage.new: the holidays calendar is read-only by default"] = function()
   require("calendric.config").setup({ storage = { dir = H.tmpdir() } })
   eq(require("calendric.storage").new():info("holidays").readonly, true)
   require("calendric.config").setup({})
+end
+
+T["fetch: years outside the fetched range keep their holidays, a fetched year without any is cleared"] = function()
+  local dir = H.tmpdir()
+  local this_year = tonumber(os.date("%Y"))
+  for _, y in ipairs({ this_year - 3, this_year - 1 }) do
+    H.write(string.format("%s/holidays/%d.json", dir, y), vim.json.encode({ events = { H.event({ id = "h" .. y, title = "Old", start = y .. "-03-01" }) } }))
+  end
+  require("calendric.config").setup({ storage = { dir = dir }, holidays = { country = "KR", years_before = 1 } })
+  local system, executable, notify = vim.system, vim.fn.executable, vim.notify
+  local done
+  vim.fn.executable = function()
+    return 1
+  end
+  vim.system = function(cmd, _, cb)
+    local y = tonumber(cmd[#cmd]:match("/(%d+)/KR$"))
+    cb({ code = 0, stdout = y == this_year and string.format('[{"date":"%d-01-01","localName":"New"}]', y) or "[]" })
+  end
+  vim.notify = function(msg)
+    done = msg
+  end
+  local ok, err = pcall(function()
+    holidays.fetch()
+    vim.wait(2000, function() return done end, 10)
+  end)
+  vim.system, vim.fn.executable, vim.notify = system, executable, notify
+  require("calendric.config").setup({})
+  assert(ok, err)
+  assert(done and done:find("1 holidays", 1, true), done)
+  local store = H.store({ dir = dir })
+  eq(#store:load_year("holidays", this_year - 3), 1)
+  eq(#store:load_year("holidays", this_year - 1), 0)
+  eq(store:load_year("holidays", this_year)[1].title, "New")
 end
 
 return T

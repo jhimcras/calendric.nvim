@@ -118,7 +118,7 @@ local function request(client, year, country, cb)
   end
 end
 
---- Fetch holidays and replace the whole calendar. opts.silent=true skips the success notification. Runs asynchronously.
+--- Fetch holidays and replace the fetched years of the calendar. opts.silent=true skips the success notification. Runs asynchronously.
 function M.fetch(opts)
   opts = opts or {}
   local config = require("calendric.config").options.holidays
@@ -144,6 +144,9 @@ function M.fetch(opts)
   local function step(i, previous_err)
     if i > #years then
       local merged = M.merge(all)
+      for _, y in ipairs(years) do
+        by_year[y] = {} -- a year without any holidays is cleared; years outside the range are left alone
+      end
       for _, ev in ipairs(merged) do
         local y = tonumber(ev.start:sub(1, 4))
         by_year[y] = by_year[y] or {}

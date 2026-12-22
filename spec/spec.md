@@ -377,6 +377,11 @@ require("calendric").setup({
   "events": [ { "id": "...", "title": "...", "start": "2026-11-02", "end": "2026-11-05", ... } ]
 }
 ```
+- `events` must be a list. A file whose `events` is a non-empty object is treated like invalid JSON: a warning is shown and saving to the file is refused, so its contents stay untouched.
+- Entries that cannot be loaded (e.g. no `id` or an invalid date) are skipped with a warning and written back unchanged on save.
+- An `id` is unique within the storage root:
+  - Live entries with the same `id` in one file: only the newest (`updated`; the first one on a tie) is shown, with a warning, and the others are kept in the file. When the shown one is deleted or moved to another file, the others are loaded under new ids. A live entry and a tombstone with the same `id` are not duplicates (§6.6).
+  - The same `id` in two calendars: only one of the events is shown, with one warning naming both calendars. An event that is in both only briefly while it is being moved is not warned about.
 - On save, events are sorted by `start` then `id` and indented, to keep git diffs friendly. Only changed year files are rewritten.
 
 ### 6.3 Recurring event storage (`recurring.json`)
@@ -400,10 +405,13 @@ require("calendric").setup({
 - Events are debounced by 100ms, and the plugin's own writes (last saved mtime/hash match) are ignored.
 - As a fallback for environments without `fs_event` (some network file systems), check mtime on `FocusGained`/`BufEnter`.
 - On a detected change, only the changed year files are reloaded → only the changed date range is re-rendered. Creation/deletion of year files is also detected.
+- A changed year file that has not been loaded (e.g. a new file of an old year) is loaded only if a year shown so far needs it (§6.2).
+- While the root directory is missing, its nearest existing ancestor is watched instead, only for the next directory on the way to the root. Once the root exists, only the root and the calendar directories are watched.
 
 ### 6.6 Conflict handling
 - Merge per event: by `id`, the side with the more recent `updated` wins.
 - Deletion is recorded as a tombstone (`deleted: true`, purged after 30 days) to prevent deletion conflicts with external tools.
+- An `updated` that is not a string is warned about and counts as older than any date. A tombstone with such a value is kept in the file and never purged.
 - If an event being edited was changed externally, saving the edit buffer warns and offers a choice (overwrite / cancel).
 
 ### 6.7 Calendar settings
@@ -417,6 +425,7 @@ default_calendar = "default",   -- default calendar for new events
 ```
 - Event color priority: event `color` > calendar `color` > `CalendricEvent`.
 - A `readonly = true` calendar cannot be edited, deleted from, or moved within (meant for external integrations).
+- Refreshing the holiday calendar replaces only the fetched years (`years_before`/`years_after` around this year); files of other years are left alone.
 - A hidden calendar's files are still loaded but excluded from rendering and search. `:Calendric calendars` toggles visibility (`vim.ui.select`); key `C` (`calendars`).
 - The edit buffer gets a `calendar:` field (changing it moves the event between calendars).
 

@@ -222,4 +222,200 @@ T["an unresolved event color falls back to the calendar color"] = function()
   eq(store:color({ calendar = "work", color = "Search" }), "Search")
 end
 
+T["events that is an object instead of a list is refused like invalid JSON"] = function()
+  local store, dir = H.store()
+  local raw = '{"version":1,"events":{"a":{"id":"A","title":"Old","start":"2026-12-22"}}}'
+  H.write(dir .. "/default/2026.json", raw)
+  local _, errs = store:events_for_year(2026)
+  eq(#errs, 1)
+  assert(errs[1]:find("2026.json", 1, true) and errs[1]:find("saving to it is refused", 1, true), errs[1])
+  eq((store:add(H.event({ start = "2026-12-23" }))), nil)
+  eq(H.read(dir .. "/default/2026.json"), raw)
+  -- An empty object has nothing to lose, and null entries at any position still make a list
+  H.write(dir .. "/default/2027.json", '{"events":{}}')
+  eq(store:load_year("default", 2027), {})
+  H.write(dir .. "/default/2028.json", '{"events":[null,{"id":"B","title":"b","start":"2028-01-02"},null]}')
+  capture(function()
+    eq(ids(store:load_year("default", 2028)), { "B" })
+  end)
+end
+
+-- { "id title", ... } of the live entries in a file, and its tombstone ids
+local function entries(path)
+  local live, dead = {}, {}
+  for _, ev in ipairs(vim.json.decode(H.read(path)).events) do
+    if ev.deleted then
+      dead[#dead + 1] = ev.id
+    else
+      live[#live + 1] = ev.id .. " " .. ev.title
+    end
+  end
+  table.sort(live)
+  return live, dead
+end
+
+local function dup_store(first, second)
+  local store, dir = H.store()
+  local path = dir .. "/default/2026.json"
+  H.write(path, vim.json.encode({ events = {
+    { id = "dup", title = "First", start = "2026-12-22", updated = first or "2026-01-01T00:00:00Z" },
+    { id = "dup", title = "Second", start = "2026-12-23", updated = second or "2026-01-01T00:00:00Z" },
+  } }))
+  return store, dir, path
+end
+
+T["duplicate id in a file: one is shown, the other is kept on save, with one warning"] = function()
+  local store, dir, path = dup_store()
+  local _, notified = capture(function()
+    eq(store:load_year("default", 2026)[1].title, "First")
+    assert(store:add(H.event({ id = "N", title = "New", start = "2026-12-24" })))
+    local ev = vim.deepcopy(store:get("dup"))
+    ev.title, ev.updated = "Edited", "2026-02-01T00:00:00Z"
+    assert(store:update(ev))
+  end)
+  eq(#notified, 1)
+  eq(notified[1][2], vim.log.levels.WARN)
+  for _, part in ipairs({ "default/2026.json", "duplicate id", "First", "Second", "dup" }) do
+    assert(notified[1][1]:find(part, 1, true), notified[1][1])
+  end
+  eq((entries(path)), { "N New", "dup Edited", "dup Second" })
+  -- The newer one is shown whatever the order; a later session shows the same one after a save
+  capture(function()
+    eq(#H.store({ dir = dir }):load_year("default", 2026), 2)
+    eq(dup_store(nil, "2026-03-01T00:00:00Z"):load_year("default", 2026)[1].title, "Second")
+    local a, adir = dup_store()
+    assert(a:add(H.event({ start = "2026-01-01" })))
+    local b = H.store({ dir = adir })
+    b:load_year("default", 2026)
+    eq(b:get("dup").title, "First")
+  end)
+end
+
+T["duplicate id: deleting or moving the shown event brings the other one back under a new id"] = function()
+  for _, op in ipairs({ "remove", "move" }) do
+    local store, dir, path = dup_store()
+    local calls = {}
+    store.on_change = function(cal, year)
+      calls[#calls + 1] = { cal, year }
+    end
+    capture(function()
+      store:load_year("default", 2026)
+    end)
+    local first = vim.deepcopy(store:get("dup"))
+    if op == "remove" then
+      assert(store:remove("dup"))
+    else
+      assert(store:update(vim.tbl_extend("force", first, { calendar = "work" })))
+    end
+    eq(calls, { { "default", 2026 } })
+    local list = store:load_year("default", 2026)
+    eq(#list, 1)
+    eq({ list[1].title, list[1].calendar, list[1].all_day, list[1].id ~= "dup" }, { "Second", "default", true, true })
+    eq(store:get(list[1].id), list[1])
+    local live, dead = entries(path)
+    eq({ live, dead }, { { list[1].id .. " Second" }, { "dup" } })
+    local fresh, notified = capture(function()
+      return H.store({ dir = dir }):load_year("default", 2026)
+    end)
+    eq({ #fresh[1], #notified }, { 1, 0 })
+    if op == "remove" then -- undo
+      assert(store:add(first))
+      eq((entries(path)), { list[1].id .. " Second", "dup First" })
+    end
+  end
+end
+
+T["duplicate id: a live entry and a tombstone are not duplicates"] = function()
+  local store, dir = H.store()
+  H.write(dir .. "/default/2026.json", vim.json.encode({ events = {
+    { id = "X", title = "x", start = "2026-01-02", updated = "2026-01-01T00:00:00Z" },
+    { id = "X", start = "2026-01-02", deleted = true, updated = "2026-02-01T00:00:00Z" },
+  } }))
+  local res, notified = capture(function()
+    return store:load_year("default", 2026)
+  end)
+  eq({ res[1], notified }, { {}, {} })
+end
+
+T["duplicate id: the kept entry survives a merge when only it is left on disk"] = function()
+  local store, _, path = dup_store("2026-03-01T00:00:00Z")
+  capture(function()
+    store:load_year("default", 2026)
+    H.write(path, vim.json.encode({ events = {
+      { id = "dup", title = "Second", start = "2026-12-23", updated = "2026-01-01T00:00:00Z" },
+    } }))
+    assert(store:add(H.event({ id = "N", title = "New", start = "2026-12-24" })))
+  end)
+  eq((entries(path)), { "N New", "dup First", "dup Second" })
+end
+
+T["the same id in two calendars is warned about once, naming both"] = function()
+  local store, dir = H.store()
+  local ev = { id = "same", title = "t", start = "2026-12-22", updated = "2026-01-01T00:00:00Z" }
+  for _, cal in ipairs({ "a", "b" }) do
+    H.write(dir .. "/" .. cal .. "/2026.json", vim.json.encode({ events = { ev } }))
+  end
+  local _, notified = capture(function()
+    store:events_for_year(2026)
+    vim.wait(1500, function() return false end)
+    for _, cal in ipairs({ "a", "b" }) do -- reload
+      store:forget(cal)
+    end
+    store:events_for_year(2026)
+    vim.wait(1500, function() return false end)
+  end)
+  eq(#notified, 1)
+  eq(notified[1][2], vim.log.levels.WARN)
+  assert(notified[1][1]:find("a and b", 1, true) and notified[1][1]:find("same", 1, true), notified[1][1])
+end
+
+T["the same id in two calendars: no warning while an event is being moved"] = function()
+  local store, dir = H.store()
+  local ev = H.event({ id = "M", calendar = "a", start = "2026-12-22" })
+  assert(store:add(ev))
+  local other = H.store({ dir = dir })
+  other:events_for_year(2026)
+  local _, notified = capture(function()
+    -- Another instance moves it; this one sees the destination first and the source a little later
+    assert(other:update(vim.tbl_extend("force", vim.deepcopy(ev), { calendar = "b" })))
+    store:load_year("b", 2026)
+    vim.wait(200, function() return false end)
+    store:refresh("a", 2026)
+    -- and our own move back
+    assert(store:update(vim.tbl_extend("force", vim.deepcopy(ev), { calendar = "a", updated = "2099-01-01T00:00:00Z" })))
+    vim.wait(1500, function() return false end)
+  end)
+  eq(notified, {})
+end
+
+T["a non-string updated is warned about and does not break saving"] = function()
+  local store, dir = H.store()
+  local path = dir .. "/default/2026.json"
+  H.write(path, vim.json.encode({ events = {
+    { id = "z", start = "2026-12-01", deleted = true, updated = 1700000000 },
+    { id = "l", title = "Live", start = "2026-12-02", updated = 1700000000 },
+    { id = "t", title = "Table", start = "2026-12-03", updated = { 1 } },
+  } }))
+  local _, notified = capture(function()
+    eq(ids(store:load_year("default", 2026)), { "l", "t" })
+    assert(store:add(H.event({ id = "N", title = "New", start = "2026-12-22" })))
+  end)
+  eq(#notified, 3)
+  for _, n in ipairs(notified) do
+    eq(n[2], vim.log.levels.WARN)
+    assert(n[1]:find("invalid updated", 1, true), n[1])
+  end
+  local live, dead = entries(path)
+  eq({ live, dead }, { { "N New", "l Live", "t Table" }, { "z" } }) -- the unreadable tombstone is not purged
+  -- Merging with an external rewrite compares them too
+  H.write(path, vim.json.encode({ events = {
+    { id = "z", start = "2026-12-01", deleted = true, updated = 1700000001 },
+    { id = "l", title = "Live2", start = "2026-12-02", updated = 1700000001 },
+  } }))
+  capture(function()
+    assert(store:add(H.event({ id = "O", title = "Other", start = "2026-12-23" })))
+  end)
+  eq((entries(path)), { "N New", "O Other", "l Live2", "t Table" })
+end
+
 return T

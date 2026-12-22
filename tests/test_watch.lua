@@ -164,4 +164,105 @@ T["fallback: check_all applies external changes without watching"] = function()
   w:stop()
 end
 
+T["a storage root created after the start is detected, and the parent is no longer watched"] = function()
+  local base = H.tmpdir()
+  local store = H.store({ dir = base .. "/sync/deep/root" })
+  local calls = {}
+  store.on_change = function(cal, year)
+    calls[#calls + 1] = { cal, year }
+  end
+  store:events_for_year(2026)
+  local w = watch.start(store)
+  -- One step at a time
+  vim.fn.mkdir(base .. "/sync", "p")
+  settle()
+  eq(calls, {})
+  -- The rest together with a file
+  H.write(base .. "/sync/deep/root/ext/2026.json", file({ { id = "E", title = "e", start = "2026-12-22" } }))
+  assert(wait(function() return #calls > 0 end))
+  settle()
+  eq(calls[1], { "ext", nil })
+  eq(store:events_for_year(2026)[1].id, "E")
+  eq(w.up, nil)
+  -- From here on the normal watch
+  calls = {}
+  H.write(base .. "/sync/deep/root/ext/2026.json", file({ { id = "E", title = "e2", start = "2026-12-22" } }))
+  assert(wait(function() return #calls > 0 end))
+  eq(calls[1], { "ext", 2026 })
+  -- Removed and created again
+  vim.fn.delete(base .. "/sync", "rf")
+  assert(wait(function() return store.files.ext == nil end))
+  settle()
+  calls = {}
+  H.write(base .. "/sync/deep/root/ext/2026.json", file({ { id = "F", title = "f", start = "2026-12-22" } }))
+  assert(wait(function() return #calls > 0 end))
+  eq(store:events_for_year(2026)[1].id, "F")
+  w:stop()
+end
+
+T["a missing storage root: unrelated files next to it are ignored, stop closes the watch"] = function()
+  local base = H.tmpdir()
+  local w = watch.start((H.store({ dir = base .. "/root" })))
+  local up = w.up.handle
+  local synced = 0
+  w.sync = function()
+    synced = synced + 1
+    return {}, {}
+  end
+  H.write(base .. "/noise", "x")
+  settle()
+  eq(synced, 0)
+  w:stop()
+  eq(up:is_closing(), true)
+end
+
+T["a year file that was never loaded: only one that shown years need is loaded"] = function()
+  local store, dir, calls, w = setup()
+  store:events_for_year(2026)
+  H.write(dir .. "/default/2023.json", file({ { id = "O", title = "old", start = "2023-01-01", ["end"] = "2023-12-31" } }, 2023))
+  H.write(dir .. "/default/2030.json", file({ { id = "L", title = "later", start = "2030-01-01" } }, 2030))
+  settle()
+  eq(calls, {})
+  eq({ store.files.default[2023], store.files.default[2030] }, {})
+  H.write(dir .. "/default/2024.json", file({ { id = "S", title = "span", start = "2024-01-01", ["end"] = "2026-12-31" } }, 2024))
+  assert(wait(function() return #calls > 0 end))
+  settle()
+  eq(calls, { { "default", 2024 } })
+  -- A file skipped before is noticed when it changes
+  H.write(dir .. "/default/2023.json", file({ { id = "O", title = "old", start = "2023-01-01", ["end"] = "2026-12-31" } }, 2023))
+  assert(wait(function() return #calls > 1 end))
+  eq(calls[2], { "default", 2023 })
+  w:stop()
+end
+
+T["screen: events of a new root and of a new old-year file appear without a key press"] = function()
+  local dir = H.tmpdir() .. "/data"
+  local child = MiniTest.new_child_neovim()
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 12, 22) end
+    require("calendric").setup({ storage = { dir = %q }, timezone = "Asia/Seoul" })
+    vim.cmd("only")
+    vim.cmd("Calendric")
+  ]], dir))
+  local function shown(title)
+    return wait(function()
+      return child.lua_get([[(function(title)
+        for _, ev in ipairs(require("calendric").session.model:events_on(require("calendric.date").ymd(2026, 12, 22))) do
+          if ev.title == title then
+            return true
+          end
+        end
+        return false
+      end)(...)]], { title })
+    end)
+  end
+  H.write(dir .. "/ext/2026.json", file({ { id = "E", title = "First sync", start = "2026-12-22" } }))
+  eq(shown("First sync"), true)
+  H.write(dir .. "/ext/2024.json", file({ { id = "S", title = "LongLease", start = "2024-01-01", ["end"] = "2026-12-31" } }, 2024))
+  eq(shown("LongLease"), true)
+  child.stop()
+end
+
 return T
