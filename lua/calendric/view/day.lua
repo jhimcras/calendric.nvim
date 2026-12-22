@@ -14,6 +14,11 @@ local function hhmm_of(stamp)
   return stamp:match("T(%d%d:%d%d)")
 end
 
+--- Description lines, split at any line break (`\r\n`, `\r`, `\n`)
+function M.desc_lines(desc)
+  return vim.split(desc:gsub("\r\n?", "\n"), "\n", { plain = true })
+end
+
 --- Event detail lines: title, time (display time zone + extra time zones, plus the original tz if different), location, calendar, recurrence, tags, description
 function M.detail(s_model, store, ev, opts)
   local info = s_model.info[ev.id]
@@ -21,7 +26,12 @@ function M.detail(s_model, store, ev, opts)
   local lines = { (cb ~= "" and cb .. " " or "") .. layout.oneline(ev.title) .. (ev.rrule and " ↻" or "") }
   local zone = opts.local_tz
   if info.time then
-    local t1, t2 = hhmm_of(info.ds), hhmm_of(info.de)
+    -- A date-only end (written externally) has no time of its own: it ends at the start time, as in the edit buffer
+    local function end_of(start, stop)
+      return hhmm_of(stop) and stop or (stop:sub(1, 10) .. start:sub(11))
+    end
+    local de = end_of(info.ds, info.de)
+    local t1, t2 = hhmm_of(info.ds), hhmm_of(de)
     -- d1/d2/multi: date prefixes for a multi-day range (default: display time zone dates)
     local function range(a, b, label, d1, d2, multi)
       d1, d2 = d1 or info.ds:sub(1, 10), d2 or info.de:sub(1, 10)
@@ -33,7 +43,7 @@ function M.detail(s_model, store, ev, opts)
     local at = week.stamp_utc(info.ds, zone) -- abbreviations follow the event's start time (DST)
     lines[#lines + 1] = range(t1, t2, week.abbr(zone, at))
     for _, z in ipairs(opts.extra_timezones or {}) do
-      local a, b = tz.convert(info.ds, zone, z), tz.convert(info.de, zone, z)
+      local a, b = tz.convert(info.ds, zone, z), tz.convert(de, zone, z)
       if a and b then
         local d1, d2 = a:sub(1, 10), b:sub(1, 10)
         local show_dates = d1 ~= d2 or d1 ~= info.ds:sub(1, 10) or d2 ~= info.de:sub(1, 10)
@@ -42,7 +52,7 @@ function M.detail(s_model, store, ev, opts)
     end
     if ev.tz and ev.tz ~= zone then
       local d1, d2 = ev.start:sub(1, 10), (ev["end"] or ev.start):sub(1, 10)
-      lines[#lines + 1] = range(hhmm_of(ev.start), hhmm_of(ev["end"] or ev.start), week.abbr(ev.tz, at) .. " (" .. ev.tz .. ")", d1, d2, d2 > d1)
+      lines[#lines + 1] = range(hhmm_of(ev.start), hhmm_of(end_of(ev.start, ev["end"] or ev.start)), week.abbr(ev.tz, at) .. " (" .. ev.tz .. ")", d1, d2, d2 > d1)
     end
   else
     lines[#lines + 1] = info.s == info.e and date.format(info.s) or (date.format(info.s) .. " ~ " .. date.format(info.e))
@@ -55,11 +65,11 @@ function M.detail(s_model, store, ev, opts)
     lines[#lines + 1] = "반복: " .. recur.describe(ev.rrule)
   end
   if ev.tags and #ev.tags > 0 then
-    lines[#lines + 1] = "tags: " .. table.concat(ev.tags, ", ")
+    lines[#lines + 1] = "tags: " .. layout.oneline(table.concat(ev.tags, ", "))
   end
   if ev.desc and ev.desc ~= "" then
     lines[#lines + 1] = "──────────"
-    vim.list_extend(lines, vim.split(ev.desc, "\n", { plain = true }))
+    vim.list_extend(lines, M.desc_lines(ev.desc))
   end
   return lines
 end
@@ -112,7 +122,7 @@ function M.panel_lines(model, list, w)
       for k = first, #lines do
         titles[k] = ev
       end
-      for _, l in ipairs(vim.split(ev.desc, "\n", { plain = true })) do
+      for _, l in ipairs(M.desc_lines(ev.desc)) do
         add(l)
       end
       for k = first, #lines do

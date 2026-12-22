@@ -405,4 +405,48 @@ T["a following-scope change removing the master also handles overrides of earlie
   child.stop()
 end
 
+T["edit: a start date off the rrule asks first with the first occurrence"] = function()
+  local dir = start({ id = "M", title = "Sync", start = "2026-11-24", rrule = "FREQ=WEEKLY;BYDAY=TU;COUNT=3", updated = "2026-01-01T00:00:00Z" })
+  child.lua([[
+    local pick = vim.ui.select
+    vim.ui.select = function(items, o, cb)
+      if items[1] ~= "Save" then return pick(items, o, cb) end
+      _G.warned = o.prompt
+      cb(_G.answer)
+    end
+  ]])
+  -- All occurrences: only the start moves
+  child.lua([[_G.scope, _G.answer = 3, "Cancel"]])
+  child.cmd("Calendric goto 2026-11-24")
+  child.type_keys("i")
+  edit_save({ start = "2026-11-25", ["end"] = "2026-11-25" })
+  eq(child.lua_get("_G.warned"), "The start date 2026-11-25 does not match the rrule; the first occurrence is 2026-12-01.")
+  eq(child.bo.filetype, "calendric-edit")
+  eq(file(dir, "recurring.json").events[1].start, "2026-11-24")
+  child.lua([[_G.answer = "Save"]])
+  child.cmd("write")
+  eq(child.bo.filetype, "calendric")
+  eq(file(dir, "recurring.json").events[1].start, "2026-11-25")
+  -- Editing another field of that event does not ask again
+  child.lua([[_G.warned = nil]])
+  child.cmd("Calendric goto 2026-12-01")
+  child.type_keys("i")
+  edit_save({ title = "Renamed" })
+  eq(child.lua_get("_G.warned"), vim.NIL)
+  eq(file(dir, "recurring.json").events[1].title, "Renamed")
+  -- One occurrence moved to another weekday is a single event: no rule to match
+  child.lua([[_G.scope = 1]])
+  child.type_keys("i")
+  edit_save({ start = "2026-12-03", ["end"] = "2026-12-03" })
+  eq(child.lua_get("_G.warned"), vim.NIL)
+  eq(titles_on("2026-12-03"), { "Renamed" })
+  -- New event
+  child.cmd("Calendric goto 2026-12-26")
+  child.type_keys("a")
+  child.lua([[_G.answer = "Cancel"]])
+  edit_save({ title = "Weekdays", rrule = "weekdays" })
+  eq(child.lua_get("_G.warned"), "The start date 2026-12-26 does not match the rrule; the first occurrence is 2026-12-28.")
+  child.stop()
+end
+
 return T

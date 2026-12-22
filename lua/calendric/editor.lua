@@ -195,6 +195,18 @@ function M.parse(lines)
   return build(f, sd, ed, t1, t2)
 end
 
+-- Start and end (to the minute) as the edit buffer shows them. The start decides whether the event is timed: an end
+-- written externally without a time ends at the start time, and the time of an end after a date-only start is not shown
+local function shown_interval(ev)
+  local s, e = ev.start:sub(1, 16), (ev["end"] or ev.start):sub(1, 16)
+  if not s:find("T", 1, true) then
+    e = e:sub(1, 10)
+  elseif not e:find("T", 1, true) then
+    e = e .. s:sub(11)
+  end
+  return s, e
+end
+
 -- Comment for the time line of an event whose tz differs from the display zone: the times are in ev.tz; also show them in the display zone
 local function tz_note(ev, zone)
   if not (zone and ev.tz and ev.tz ~= zone and ev.start:find("T", 1, true)) then
@@ -206,7 +218,8 @@ local function tz_note(ev, zone)
     return week.abbr(z, at)
   end
   local note = "  # " .. abbr(ev.tz) .. " (" .. ev.tz .. ")"
-  local a, b = tz.convert(ev.start, ev.tz, zone), tz.convert(ev["end"] or ev.start, ev.tz, zone)
+  local _, stop = shown_interval(ev)
+  local a, b = tz.convert(ev.start, ev.tz, zone), tz.convert(stop, ev.tz, zone)
   if a and b then
     note = note .. " = " .. a:sub(1, 10) .. " " .. a:sub(12, 16)
     if b ~= a then
@@ -226,9 +239,9 @@ function M.serialize(ev, zone)
     "start: " .. sd,
     "end:   " .. ed,
   }
-  if not ev.all_day then
-    local t1 = ev.start:match("T(%d%d:%d%d)")
-    local t2 = (ev["end"] or ev.start):match("T(%d%d:%d%d)")
+  local s, e = shown_interval(ev)
+  local t1, t2 = s:match("T(%d%d:%d%d)"), e:match("T(%d%d:%d%d)")
+  if not ev.all_day and t1 then
     lines[#lines + 1] = "time:  " .. t1 .. (t2 ~= t1 and ("-" .. t2) or "") .. tz_note(ev, zone)
   end
   vim.list_extend(lines, {
@@ -243,7 +256,7 @@ function M.serialize(ev, zone)
     "---",
   })
   if ev.desc then
-    vim.list_extend(lines, vim.split(ev.desc, "\n", { plain = true }))
+    vim.list_extend(lines, require("calendric.view.day").desc_lines(ev.desc))
   end
   return lines
 end
@@ -253,16 +266,22 @@ end
 function M.apply(base, f, local_tz)
   local ev = vim.deepcopy(base)
   ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
-  -- Keep sub-minute precision when the displayed interval was left unchanged
-  if not f.all_day and base.start and base.start:sub(1, 16) == f.start
-    and (base["end"] or base.start):sub(1, 16) == (f["end"] or f.start) then
-    ev.start, ev["end"] = base.start, base["end"]
+  -- Keep what the buffer does not show (sub-minute precision, a missing or ignored end time) when the displayed interval was left unchanged
+  if base.start then
+    local s, e = shown_interval(base)
+    if s == f.start and e == (f["end"] or f.start) then
+      ev.start, ev["end"] = base.start, base["end"] ~= base.start and base["end"] or f["end"]
+    end
   end
   ev.location, ev.color, ev.tags, ev.desc = f.location, f.color, f.tags, f.desc
   -- Keep the original title when its normalized edit-buffer representation was left unchanged
   if type(base.title) == "string"
     and f.title == trim(require("calendric.view.layout").oneline(base.title)) then
     ev.title = base.title
+  end
+  -- The edit buffer splits a description at any line break; keep the original ones when it was left unchanged
+  if type(base.desc) == "string" and f.desc == table.concat(require("calendric.view.day").desc_lines(base.desc), "\n") then
+    ev.desc = base.desc
   end
   -- The edit buffer folds line breaks in a location and trims its ends; keep the original when the line was left unchanged
   if type(base.location) == "string" and (f.location or "") == trim(require("calendric.view.layout").oneline(base.location)) then
@@ -287,7 +306,7 @@ function M.apply(base, f, local_tz)
   ev.calendar = f.calendar or ev.calendar
   if f.all_day then
     ev.tz = nil
-  elseif not base.id or base.all_day then
+  elseif not base.id or base.all_day or not base.start:find("T", 1, true) then
     ev.tz = ev.tz or local_tz
   end
   return ev
@@ -328,7 +347,11 @@ function M.parse_quick(spec)
   end
   local t1, t2
   -- A leading word starting with digits and `:` is a time; malformed ones (`9:5`) are errors, not part of the title
-  local tok, rest2 = rest:match("^(%d+:%S*)%s*(.*)$")
+  -- A range may have spaces around its `-`; without a second time the `-` belongs to the title (`13:00 - Lunch`)
+  local tok, rest2 = rest:match("^(%d+:[%d:]*%s*%-%s*%d+:%S*)%s*(.*)$")
+  if not tok then
+    tok, rest2 = rest:match("^(%d+:%S*)%s*(.*)$")
+  end
   if tok then
     t1, t2 = parse_time(tok)
     if not t1 then
@@ -600,7 +623,68 @@ local function open_float(s, buf, height, title)
   })
 end
 
--- Save the edited ev. If base, as of when editing started, was changed externally, ask whether to overwrite or cancel (§6.6). Calls done() once saved
+-- First occurrence of ev (the event itself if it does not recur) shown on some date (§3.1, §5.1) | nil. Hidden weekends
+-- and calendars don't count, they are only view settings. An endless rule is searched for WINDOW days from its first occurrence
+local WINDOW = 3660
+local function first_shown(s, ev)
+  local list = { ev }
+  if ev.rrule then
+    local recur = require("calendric.recur")
+    local first = recur.first(ev)
+    list = recur.expand(ev, first, math.min(first + WINDOW, date.ymd(9999, 12, 31)))
+  end
+  for _, o in ipairs(list) do
+    -- the exception dates of a recurring event are already left out of its expansion
+    local occ = { start = o.start, ["end"] = o["end"], tz = ev.tz, skip_weekend = ev.skip_weekend, calendar = ev.calendar, exdate = not ev.rrule and ev.exdate or nil }
+    if ev.skip_weekend == "weekend+holiday" then
+      local from, to = s.model:span(occ)
+      require("calendric.render").ensure_years(s, from, math.min(to, from + 366)) -- load the holidays
+    end
+    local d = s.model:first_day(occ) -- the start date if it is never shown
+    if d and not s.model:_skips(occ, d) and not vim.tbl_contains(occ.exdate or {}, date.format(d)) then
+      return occ
+    end
+  end
+end
+
+-- What the user may not expect from saving ev: a calendar that would be created, an event shown on no date, or a start
+-- date off its rrule (only if this edit changed either). Returns the prompt text | nil
+local function save_warning(s, base, ev, is_new, ctx)
+  local msgs = {}
+  local cal = ev.calendar
+  if cal and cal ~= s.store.default_calendar and not vim.tbl_contains(s.store:calendars(), cal) then
+    local hint = ""
+    for _, name in ipairs(s.store:calendars()) do
+      if s.store:info(name).title == cal then
+        hint = string.format(" (it is the display name of '%s')", name)
+        break
+      end
+    end
+    msgs[1] = string.format("Calendar '%s' does not exist%s and will be created.", cal, hint)
+  end
+  ev = vim.deepcopy(ev)
+  if ctx and ctx.scope == "this" then
+    ev.rrule = nil -- saved as a single event
+  end
+  local start = ev.start:sub(1, 10)
+  if ev.rrule and base.rrule and ev.exdate then -- saving moves the exception dates along with the start
+    local n = date.parse_iso(ev.start) - date.parse_iso(base.start)
+    ev.exdate = n == 0 and ev.exdate or vim.tbl_map(function(x)
+      return date.format(date.parse_iso(x) + n)
+    end, ev.exdate)
+  end
+  local occ = first_shown(s, ev)
+  if not occ then
+    msgs[#msgs + 1] = ev.rrule and "The event would not be shown on any date in the 10 years from its first occurrence."
+      or "The event would not be shown on any date."
+  elseif ev.rrule and (is_new or start ~= base.start:sub(1, 10) or ev.rrule ~= base.rrule)
+    and date.format(require("calendric.recur").first(ev)) ~= start then
+    msgs[#msgs + 1] = string.format("The start date %s does not match the rrule; the first occurrence is %s.", start, occ.start:sub(1, 10))
+  end
+  return #msgs > 0 and table.concat(msgs, " ") or nil
+end
+
+-- Save the edited ev. Asks first if save_warning has something to say. If base, as of when editing started, was changed externally, ask whether to overwrite or cancel (§6.6). Calls done() once saved
 local function save_edit(s, base, ev, is_new, ctx, buf, done)
   if ev.rrule and not require("calendric.recur").first(ev) then
     vim.notify("calendric: rrule produces no occurrences", vim.log.levels.ERROR)
@@ -615,14 +699,25 @@ local function save_edit(s, base, ev, is_new, ctx, buf, done)
     vim.bo[buf].modified = false
     done()
   end
-  local conflict = not is_new and M.conflict(s, base)
-  if not conflict then
-    return save(is_new)
+  local function check_conflict()
+    local conflict = not is_new and M.conflict(s, base)
+    if not conflict then
+      return save(is_new)
+    end
+    local msg = conflict == "deleted" and "Event was deleted externally." or "Event was changed externally."
+    vim.ui.select({ "Overwrite", "Cancel" }, { prompt = msg }, function(choice)
+      if choice == "Overwrite" then
+        save(conflict == "deleted") -- re-add if it was deleted
+      end
+    end)
   end
-  local msg = conflict == "deleted" and "Event was deleted externally." or "Event was changed externally."
-  vim.ui.select({ "Overwrite", "Cancel" }, { prompt = msg }, function(choice)
-    if choice == "Overwrite" then
-      save(conflict == "deleted") -- re-add if it was deleted
+  local warning = save_warning(s, base, ev, is_new, ctx)
+  if not warning then
+    return check_conflict()
+  end
+  vim.ui.select({ "Save", "Cancel" }, { prompt = warning }, function(choice)
+    if choice == "Save" then
+      check_conflict()
     end
   end)
 end

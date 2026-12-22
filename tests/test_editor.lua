@@ -543,4 +543,167 @@ T["time line notes the event tz and the display-zone time when the tz differs"] 
   eq(editor.serialize(H.event({ start = "2026-07-16T10:00", all_day = false, tz = "Asia/Seoul" }), "America/New_York")[4], "time:  10:00  # KST (Asia/Seoul) = 2026-07-15 21:00 EDT")
 end
 
+T["a date-only event marked all_day=false opens without a time and keeps its interval"] = function()
+  local ev = H.event({ start = "2026-12-22", all_day = false, calendar = "default" })
+  eq(vim.list_slice(editor.serialize(ev, "Asia/Seoul"), 2, 4), { "start: 2026-12-22", "end:   2026-12-22", "location: " })
+  eq({ roundtrip(ev).start, roundtrip(ev)["end"] }, { "2026-12-22", nil })
+  -- Adding a time makes it an ordinary timed event in the local tz
+  local f = assert(editor.parse({ "title: a", "start: 2026-12-22", "time: 9:00" }))
+  local timed = editor.apply(ev, f, "Asia/Seoul")
+  eq({ timed.start, timed.all_day, timed.tz }, { "2026-12-22T09:00", false, "Asia/Seoul" })
+  -- A time on the end only is not shown, but kept while the dates are unchanged
+  local e = H.event({ start = "2026-12-22", ["end"] = "2026-12-23T10:00", all_day = false, calendar = "default" })
+  eq(vim.list_slice(editor.serialize(e), 2, 4), { "start: 2026-12-22", "end:   2026-12-23", "location: " })
+  eq({ roundtrip(e).start, roundtrip(e)["end"] }, { "2026-12-22", "2026-12-23T10:00" })
+end
+
+T["a timed event with a date-only end opens in the editor and the details, and keeps its end"] = function()
+  for stop, want in pairs({ ["2026-12-22"] = "13:00 KST", ["2026-12-23"] = "2026-12-22 13:00-2026-12-23 13:00 KST" }) do
+    local ev = H.event({ start = "2026-12-22T13:00", ["end"] = stop, all_day = false, tz = "Asia/Seoul", calendar = "default" })
+    eq(vim.list_slice(editor.serialize(ev, "UTC"), 3, 4)[1], "end:   " .. stop)
+    eq(editor.serialize(ev)[4], "time:  13:00")
+    eq(roundtrip(ev), ev)
+    local m = require("calendric.model").new({ display_tz = "Asia/Seoul" })
+    m:add(ev)
+    eq(require("calendric.view.day").detail(m, H.store(), ev, { local_tz = "Asia/Seoul", extra_timezones = { "UTC" } })[2], want)
+  end
+end
+
+T["details: line breaks in tags are folded, descriptions split at any line break"] = function()
+  local day = require("calendric.view.day")
+  local ev = H.event({ start = "2026-12-22", tags = { "a\nb", "c\r\nd" }, desc = "one\r\ntwo\rthree\nfour\r\n", calendar = "default" })
+  local m = require("calendric.model").new()
+  m:add(ev)
+  local lines = day.detail(m, H.store(), ev, { local_tz = "Asia/Seoul" })
+  eq(vim.list_slice(lines, #lines - 6), { "tags: a b, c d", "──────────", "one", "two", "three", "four", "" })
+  eq(vim.list_slice((day.panel_lines(m, { ev }, 40)), 2), { "one", "two", "three", "four", "" })
+end
+
+T["a CRLF description is edited without ^M and kept as is when unchanged"] = function()
+  local ev = H.event({ desc = "one\r\ntwo\r\n", calendar = "default" })
+  local lines = editor.serialize(ev)
+  eq(vim.list_slice(lines, #lines - 2), { "one", "two", "" })
+  eq(roundtrip(ev), ev)
+  lines[#lines - 1] = "2"
+  eq(editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul").desc, "one\n2\n")
+end
+
+T["quick add: a time range may have spaces around the dash"] = function()
+  for _, t in ipairs({ "13:00 - 14:00", "13:00 -14:00", "13:00- 14:00", "13:00-14:00" }) do
+    local f = assert(editor.parse_quick("2026-12-22 " .. t .. " Lunch"))
+    eq({ f.start, f["end"], f.title }, { "2026-12-22T13:00", "2026-12-22T14:00", "Lunch" })
+  end
+  for _, title in ipairs({ "- Lunch", "- 14 people", "-Lunch" }) do
+    local f = assert(editor.parse_quick("2026-12-22 13:00 " .. title))
+    eq({ f.start, f["end"], f.title }, { "2026-12-22T13:00", nil, title })
+  end
+  -- Invalid second times are errors, as without spaces
+  eq(select(2, editor.parse_quick("2026-12-22 13:00 - 25:00 Lunch")), "invalid time: 13:00 - 25:00")
+  eq(select(2, editor.parse_quick("2026-12-22 13:00 - 12:00 Lunch")), "end is before start")
+end
+
+local child = MiniTest.new_child_neovim()
+
+-- Calendar on 2026-12-22 with files { [path] = events }. vim.ui.select records its prompt and picks _G.answer
+local function start(files, opts)
+  local dir = H.tmpdir()
+  for name, events in pairs(files or {}) do
+    H.write(dir .. "/" .. name .. ".json", vim.json.encode({ version = 1, events = events }))
+  end
+  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.lua(string.format([[
+    local date = require("calendric.date")
+    date.today = function() return date.ymd(2026, 12, 22) end
+    require("calendric").setup(vim.tbl_extend("force", { storage = { dir = %q }, timezone = "Asia/Seoul" }, %s))
+    vim.cmd("only")
+    vim.cmd("Calendric")
+    vim.notify = function(msg) _G.last_msg = msg end
+    vim.ui.select = function(items, o, cb)
+      _G.prompts = _G.prompts or {}
+      table.insert(_G.prompts, o.prompt)
+      cb(vim.tbl_contains(items, _G.answer) and _G.answer or nil)
+    end
+  ]], dir, vim.inspect(opts or {})))
+  return dir
+end
+
+-- Open the editor with key on date d, set the fields and save, answering a prompt with answer. Returns the prompts
+local function save(d, key, fields, answer)
+  child.lua("_G.prompts, _G.answer = {}, ...", { answer })
+  if child.bo.filetype ~= "calendric-edit" then
+    child.cmd("Calendric goto " .. d)
+    child.type_keys(key)
+  end
+  local lines = child.api.nvim_buf_get_lines(0, 0, -1, false)
+  for i, l in ipairs(lines) do
+    local k = l:match("^([%w_]+):")
+    lines[i] = k and fields[k] and (k .. ": " .. fields[k]) or l
+  end
+  child.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  child.cmd("write")
+  return child.lua_get("_G.prompts")
+end
+
+T["saving to a calendar that does not exist asks first; declining keeps the edit window"] = function()
+  local dir = start({ ["default/2026"] = { H.event({ id = "a", title = "Plan", start = "2026-12-22" }) } }, { calendars = { work = { name = "Office" } } })
+  eq(save("2026-12-22", "i", { calendar = "wrok" }, "Cancel"), { "Calendar 'wrok' does not exist and will be created." })
+  eq(child.bo.filetype, "calendric-edit")
+  eq(vim.tbl_contains(child.api.nvim_buf_get_lines(0, 0, -1, false), "calendar: wrok"), true)
+  eq(vim.uv.fs_stat(dir .. "/wrok"), nil)
+  -- A display name is pointed out
+  eq(save("2026-12-22", "i", { calendar = "Office" }, "Cancel"), { "Calendar 'Office' does not exist (it is the display name of 'work') and will be created." })
+  -- A calendar known only from the settings needs no confirmation
+  eq(save("2026-12-22", "i", { calendar = "work" }), {})
+  eq(child.bo.filetype, "calendric")
+  eq(#save("2026-12-22", "i", { calendar = "new" }, "Save"), 1)
+  eq(child.bo.filetype, "calendric")
+  eq(vim.uv.fs_stat(dir .. "/new/2026.json") ~= nil, true)
+  child.stop()
+end
+
+T["the default calendar is created in an empty store without asking"] = function()
+  local dir = start({}, { default_calendar = "main" })
+  eq(save("2026-12-22", "a", { title = "First" }), {})
+  eq(vim.uv.fs_stat(dir .. "/main/2026.json") ~= nil, true)
+  child.stop()
+end
+
+T["saving an event shown on no date asks first"] = function()
+  local none = "The event would not be shown on any date."
+  local dir = start({ ["default/2026"] = { H.event({ id = "a", title = "Plan", start = "2026-12-22" }) } })
+  -- Weekend only + skip_weekend
+  eq(save("2026-12-26", "a", { title = "Sat", skip_weekend = "weekend" }, "Cancel"), { none })
+  eq(child.bo.filetype, "calendric-edit")
+  -- Reaching into Monday it is shown
+  eq(save("2026-12-26", "a", { ["end"] = "2026-12-28" }), {})
+  -- The only date excluded
+  eq(save("2026-12-22", "i", { exdate = "2026-12-22" }, "Save"), { none })
+  eq(child.bo.filetype, "calendric")
+  eq(vim.json.decode(H.read(dir .. "/default/2026.json")).events[1].exdate, { "2026-12-22" })
+  child.stop()
+end
+
+T["saving a recurring event shown on no date asks first, endless rules included"] = function()
+  start()
+  local never = "The event would not be shown on any date in the 10 years from its first occurrence."
+  eq(save("2026-12-26", "a", { title = "Sat", rrule = "weekly", skip_weekend = "weekend" }, "Cancel"), { never })
+  eq(save("2026-12-26", "a", { rrule = "FREQ=WEEKLY;COUNT=2" }, "Cancel"), { never })
+  -- Some later occurrence is on a weekday
+  eq(save("2026-12-26", "a", { rrule = "yearly" }), {})
+  child.stop()
+end
+
+T["a weekend hidden only by the view setting does not count as shown on no date"] = function()
+  start({}, { hide_weekend = true })
+  eq(save("2026-12-25", "a", { title = "Sat", start = "2026-12-26", ["end"] = "2026-12-26" }), {})
+  child.stop()
+end
+
+T["skip_weekend = weekend+holiday: the holidays of a year not loaded yet count"] = function()
+  start({ ["holidays/2031"] = { H.event({ id = "h", title = "H", start = "2031-01-01" }) } })
+  eq(save("2026-12-22", "a", { title = "x", start = "2031-01-01", ["end"] = "2031-01-01", skip_weekend = "weekend" }), {})
+  eq(save("2026-12-22", "a", { title = "x", start = "2031-01-01", ["end"] = "2031-01-01", skip_weekend = "weekend+holiday" }, "Cancel"), { "The event would not be shown on any date." })
+  child.stop()
+end
+
 return T

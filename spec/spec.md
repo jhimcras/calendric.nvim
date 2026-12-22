@@ -234,8 +234,12 @@ require("calendric").setup({
   ```
 - `tags` are comma-separated; a comma inside a tag is written `\,` and a backslash `\\` (the same as iCalendar TEXT escaping).
 - `title`, `location`, and `calendar` values are read verbatim (` # ` is not treated as a comment). A value that contains a line break is shown folded onto one line.
-- Whitespace around a typed `location` or tag is dropped, but a stored `location` or tag left unchanged in the edit buffer keeps its original whitespace.
-- Quick add: `:Calendric add 2026-11-02..05 13:00 IMPJ-2732 Munich issue`
+- Whitespace around a typed `location` or tag is dropped, but a stored `location` or tag left unchanged in the edit buffer keeps its original whitespace. A description is shown split at any line break (`\r\n`, `\r`, `\n`), and one left unchanged keeps its original line breaks.
+- Saving asks for confirmation (`Save` / `Cancel`; `Cancel` keeps the edit window open) when:
+  - the `calendar` exists neither as a directory nor in the settings and would be created (the `default_calendar` never asks);
+  - the event would be shown on no date because of `exdate` or `skip_weekend` (for a recurring event: within 10 years of its first occurrence). Weekends or calendars hidden only in the view do not count;
+  - this edit set or changed the start date or `rrule`, and the start date is not an occurrence of the rule (§5.1). The first occurrence is shown.
+- Quick add: `:Calendric add 2026-11-02..05 13:00 IMPJ-2732 Munich issue`. A time range may have spaces around the dash (`13:00 - 14:00 Lunch`); without a second time the dash belongs to the title.
 - Delete: a confirmation prompt (can be turned off). If a cell has several events, the selected event (§4.2 `<Tab>`) or `vim.ui.select` decides.
 - Undo: reverts the last N changes (`u`), limited to the session's memory.
 
@@ -281,6 +285,7 @@ require("calendric").setup({
 ```
 
 - Time zone: the per-event `tz` field (§5.2).
+- Whether an event is timed follows its `start`: one without a time is an all-day event even when `all_day` is false. A timed event whose `end` has no time ends at its start time on that date.
 - Location (`location`): in every view the event bar appends it after the title as `title · location`, but only when the whole text fits in the width; otherwise it is omitted (the title is shown as before). In the week/day views, a timed event block two or more slots tall shows the location on its own line after the title (shortened with `..` if the width is short). Event details show a `Location:` line.
 
 ### 5.1 Recurring events
@@ -292,7 +297,7 @@ require("calendric").setup({
   ---@field recurrence_id string?  -- override event: original start date of the source occurrence
   ---@field parent string?     -- override event: id of the source recurring event
   ```
-  - `start`/`end` describe the first occurrence, and every occurrence keeps the duration `end - start`.
+  - `start`/`end` describe the first occurrence, and every occurrence keeps the duration `end - start`. A `start` that does not match the rule is not an occurrence itself (unlike an RFC 5545 DTSTART); the edit buffer asks before saving one (§4.3).
 - **Exception list**: "delete this occurrence only" → add the original start date to the source's `exdate`.
 - **Changed occurrence**: "edit this occurrence only" → add it to the source's `exdate` and create a **separate ordinary event** carrying `parent`/`recurrence_id`, stored in the year file of the modified start date.
   - An override event is displayed, searched, and edited like any ordinary event. When the source is deleted, the user is asked whether to delete the linked overrides too. Overrides that are kept lose `parent`/`recurrence_id` and become standalone events (so they never point at an occurrence lacking a RECURRENCE-ID). If a later "all occurrences" edit removes the master (because all earlier occurrences were excluded), the earlier occurrences' overrides also become standalone events.
