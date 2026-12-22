@@ -54,7 +54,7 @@ A calendar-based schedule manager for Neovim.
   - The virtual cursor skips weekends (`l`: Fri → next Mon, `h`: Mon → previous Fri). `$` (week end) goes to Friday.
   - A span that crosses a weekend (e.g. Fri–Mon) shows `▸` at the end of Friday and `◂` + repeated title on the next Monday.
   - Events that exist only on a weekend are not shown in the month/week views. Instead, `+Nwk` (`CalendricWeekend`) is shown next to the Friday date number (in the week view, in the column title, shortened to `+N` or `+` when the column is narrow); they remain reachable through the day view, search, and `:Calendric goto`.
-  - If `:Calendric goto` or a search result lands on a weekend, the view switches to the day view to show it.
+  - If `:Calendric goto` or a search result lands on a weekend, the view switches to the day view to show it. This automatic switch is not remembered: reopening the calendar shows the view chosen before it.
   - `:Calendric weekend` or the key `gw` (`toggle_weekend`) toggles it immediately.
 
 ### 3.2 Month view
@@ -239,7 +239,7 @@ require("calendric").setup({
   ```
 - `tags` are comma-separated; a comma inside a tag is written `\,` and a backslash `\\` (the same as iCalendar TEXT escaping).
 - `title`, `location`, and `calendar` values are read verbatim (` # ` is not treated as a comment). A value that contains a line break is shown folded onto one line.
-- Whitespace around a typed `location` or tag is dropped, but a stored `location` or tag left unchanged in the edit buffer keeps its original whitespace. A description is shown split at any line break (`\r\n`, `\r`, `\n`), and one left unchanged keeps its original line breaks.
+- Whitespace around a typed `location` or tag is dropped, but a stored `location` or tag left unchanged in the edit buffer keeps its original whitespace. A description is shown split at any line break (`\r\n`, `\r`, `\n`), and one left unchanged keeps its original line breaks, even if it is only whitespace. A description edited to only whitespace is removed.
 - Saving asks for confirmation (`Save` / `Cancel`; `Cancel` keeps the edit window open) when:
   - the `calendar` exists neither as a directory nor in the settings and would be created (the `default_calendar` never asks);
   - the event would be shown on no date because of `exdate` or `skip_weekend` (for a recurring event: within 10 years of its first occurrence). Weekends or calendars hidden only in the view do not count;
@@ -251,7 +251,7 @@ require("calendric").setup({
 ### 4.4 Search
 - In the calendar buffer, `/` and `?` perform an **event search**, not an ordinary buffer search.
   - `/` → command-line input (`vim.ui.input` or `getcmdline`-based) → matches title / location / description / tags with a Lua pattern or a vim regex (`vim.regex`, honoring `ignorecase`/`smartcase`).
-  - Results are listed by date. `n`/`N` move the virtual cursor to the date of the next/previous matching event, including months not on screen.
+  - Results are listed by date. `n`/`N` move the virtual cursor to the date of the next/previous matching event, including months not on screen. A count moves that many matches (`2n`), wrapping around like single steps.
   - Matching events are highlighted with `CalendricSearch`, cleared by `:nohlsearch`.
 - `:Calendric search {pattern}` → also provided as a quickfix list.
 
@@ -314,7 +314,9 @@ require("calendric").setup({
 ### 5.2 Time zones
 - **Supported platforms**: Linux, Windows, macOS (the same code path must work on all). iOS is out of scope because it is not a Neovim environment.
 - **Storage**: `start`/`end` of a timed event are stored as wall-clock time in `tz` (`2026-11-02T13:00`). Storing wall-clock time plus an IANA name, not UTC, keeps a recurring event at the same time after a daylight-saving change.
-  - The default `tz` of a new event is the current OS local time zone.
+  - The default `tz` of a new event is the current OS local (or configured `timezone`) zone, also while `:Calendric timezone` displays another one. Times typed for a new event (quick add, edit buffer, visual add), or for an all-day event that becomes timed, mean the display zone and are converted to that `tz`, so the event appears at the typed time. The display zone is kept as `tz` only when:
+    - the event has an `rrule` or `exdate` and the conversion would change its start date (the weekdays and dates in the rule refer to the start date), or
+    - the time cannot be written in the local zone (a time around a daylight-saving transition).
   - A timed event without `tz` is floating (the same digits in whichever zone it is viewed). All-day events are always floating.
   - Values written by external tools with an offset notation such as `2026-11-02T04:00Z` or `+09:00` can also be read (when read without a `tz`, they are interpreted as UTC time).
 - **Time zone data (tzdata)**:

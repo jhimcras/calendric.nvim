@@ -40,7 +40,7 @@ function M.save(s)
     return
   end
   f:write(vim.json.encode({
-    view = s.view,
+    view = s.saved_view or s.view, -- saved_view: the view before an automatic switch to the day view
     panel = s.panel_on == true,
     hide_weekend_override = s.hide_weekend_override,
   }))

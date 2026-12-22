@@ -1500,9 +1500,9 @@ T[":Calendric timezone: temporarily changes the display time zone, with completi
   child.cmd("Calendric timezone Mars/Base")
   assert(child.lua_get("_G.last_msg"):find("unknown time zone", 1, true))
   eq(info(), { "01:30", "America/New_York" })
-  -- New events take the display zone (the times typed are display-zone times)
+  -- New events are stored in the configured/OS zone; the times typed are display-zone times
   child.cmd("Calendric add 2026-03-09 09:00 x")
-  eq(child.lua_get([[(function() for _, e in pairs(require("calendric").session.model.events) do if e.title == "x" then return { e.tz, e.start } end end end)()]]), { "America/New_York", "2026-03-09T09:00" })
+  eq(child.lua_get([[(function() for _, e in pairs(require("calendric").session.model.events) do if e.title == "x" then return { e.tz, e.start } end end end)()]]), { "Asia/Seoul", "2026-03-09T22:00" })
   -- No argument: back to the configured/OS zone
   child.cmd("Calendric timezone")
   eq(info(), { "15:30", "Asia/Seoul" })
@@ -1510,6 +1510,151 @@ T[":Calendric timezone: temporarily changes the display time zone, with completi
   local c = child.lua_get([[require("calendric").complete("America/New_", "Calendric timezone America/New_")]])
   eq(vim.tbl_contains(c, "America/New_York"), true)
   eq(vim.tbl_contains(child.lua_get([[require("calendric").complete("time", "Calendric time")]]), "timezone"), true)
+  child.stop()
+end
+
+T["new events under a temporary display zone are stored in the configured zone and shown as typed"] = function()
+  start()
+  child.cmd("Calendric timezone America/New_York")
+  -- { tz, start, end, shown date, shown times } of the event with the title
+  local function get(title)
+    return child.lua([[
+      local m, date = require("calendric").session.model, require("calendric.date")
+      for id, e in pairs(m.events) do
+        if e.title == ... then
+          local i = m.info[id]
+          return { e.tz or "", e.start, e["end"] or "", date.format(i.s), i.time or "", i.time2 or "" }
+        end
+      end
+    ]], { title })
+  end
+  local function set_time(title, value, extra)
+    child.lua([[
+      local title, value, extra = ...
+      local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+      table.insert(lines, 4, "time: " .. value)
+      for i, l in ipairs(lines) do
+        if l:match("^title:") then lines[i] = "title: " .. title end
+        if extra and l:match("^rrule:") then lines[i] = "rrule: " .. extra end
+      end
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+    ]], { title, value, extra })
+    child.cmd("write")
+  end
+  child.cmd("Calendric add 2026-11-24 10:00-11:00 quick")
+  eq(get("quick"), { "Asia/Seoul", "2026-11-25T00:00", "2026-11-25T01:00", "2026-11-24", "10:00", "11:00" })
+  child.cmd("Calendric add 2026-11-24 allday")
+  eq(get("allday"), { "", "2026-11-24", "", "2026-11-24", "", "" })
+  -- Edit buffer
+  child.cmd("Calendric goto 2026-11-26")
+  child.type_keys("a")
+  set_time("buffer", "20:00-21:00")
+  eq(get("buffer"), { "Asia/Seoul", "2026-11-27T10:00", "2026-11-27T11:00", "2026-11-26", "20:00", "21:00" })
+  -- A recurring event whose date would change keeps the display zone, so its rule still matches the typed weekday
+  child.cmd("Calendric goto 2026-11-23")
+  child.type_keys("a")
+  set_time("recurring", "20:00-21:00", "FREQ=WEEKLY;BYDAY=MO")
+  eq(child.lua([[
+    for _, e in pairs(require("calendric").session.model.masters) do return { e.tz, e.start } end
+  ]]), { "America/New_York", "2026-11-23T20:00" })
+  -- Changing the zone while the buffer is open: the times still mean the zone they were typed in
+  child.cmd("Calendric goto 2026-11-28")
+  child.type_keys("a")
+  child.cmd("Calendric timezone")
+  set_time("switched", "20:00")
+  eq(get("switched"), { "Asia/Seoul", "2026-11-29T10:00", "", "2026-11-29", "10:00", "10:00" })
+  child.stop()
+end
+
+T["visual add of several timed events under a temporary display zone stores the configured zone"] = function()
+  start()
+  child.cmd("Calendric timezone America/New_York")
+  child.lua([[
+    vim.ui.input = function(_, cb) cb("multi") end
+    require("calendric.select").pieces = function()
+      return {
+        { start = "2026-11-24T10:00", ["end"] = "2026-11-24T11:00", all_day = false },
+        { start = "2026-11-25T10:00", ["end"] = "2026-11-25T11:00", all_day = false },
+      }
+    end
+  ]])
+  child.type_keys("v", "A")
+  local got = child.lua([[
+    local out = {}
+    for _, e in pairs(require("calendric").session.model.events) do out[#out + 1] = e.tz .. " " .. e.start end
+    table.sort(out)
+    return out
+  ]])
+  eq(got, { "Asia/Seoul 2026-11-25T00:00", "Asia/Seoul 2026-11-26T00:00" })
+  child.stop()
+end
+
+T["the automatic day view for a hidden weekend date is not saved as the view"] = function()
+  local dir = start("{ hide_weekend = true }", { { id = "w", title = "Weekender", start = "2026-12-05", calendar = "default" } })
+  local function reopened()
+    child.type_keys("gq")
+    child.cmd("Calendric")
+    return child.lua_get([[require("calendric").session.view]])
+  end
+  local function view()
+    return child.lua_get([[require("calendric").session.view]])
+  end
+  child.cmd("Calendric goto 2026-11-28")
+  eq(view(), "day")
+  eq(child.lua_get([[vim.json.decode(vim.g.Calendric_state).view]]), "day") -- a Neovim session restores what is on screen
+  eq(reopened(), "month")
+  -- By search, from an explicitly chosen week view, with another setting saved while in the day view
+  child.type_keys("gw")
+  child.lua([[vim.ui.input = function(_, cb) cb("Weekender") end]])
+  child.type_keys("/")
+  eq(view(), "day")
+  child.type_keys("zp")
+  eq(vim.json.decode(H.read(dir .. "/view.json")).view, "week")
+  child.type_keys("zp")
+  eq(reopened(), "week")
+  -- Choosing the day view while already in it, or another view, is saved
+  child.cmd("Calendric goto 2026-11-28")
+  child.type_keys("gd")
+  eq(reopened(), "day")
+  child.type_keys("gw")
+  child.cmd("Calendric goto 2026-11-28")
+  child.type_keys("gm")
+  eq(reopened(), "month")
+  child.stop()
+end
+
+T["FocusGained shows the events in a changed OS time zone"] = function()
+  local events = { { id = "m", title = "Meet", start = "2026-11-24T18:00", ["end"] = "2026-11-24T19:00", tz = "Asia/Seoul" } }
+  local function focus(zone)
+    child.lua([[vim.env.TZ = ...; _G.last_msg = nil]], { zone })
+    child.cmd("doautocmd FocusGained")
+    child.cmd("doautocmd FocusGained") -- again right away
+    return child.lua([[
+      local s = require("calendric").session
+      local text = table.concat(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), "\n")
+      return { s.model.display_tz, text:match("(%d%d:%d%d) Meet") or "", _G.last_msg or "" }
+    ]])
+  end
+  local function open(extra)
+    start(extra, events)
+    child.o.columns = 200 -- wide enough for times in the month view
+    child.cmd("Calendric reload") -- the redraw after a resize is delayed
+  end
+  open("{ timezone = '' }") -- not configured: detected
+  focus("Asia/Seoul")
+  eq(focus("Asia/Seoul"), { "Asia/Seoul", "18:00", "" })
+  eq(focus("Europe/London"), { "Europe/London", "09:00", "calendric: display time zone: Europe/London" })
+  -- A temporary display zone stays; without it the new OS zone is shown
+  child.cmd("Calendric timezone America/New_York")
+  eq(focus("Asia/Tokyo"), { "America/New_York", "04:00", "" })
+  child.cmd("Calendric timezone")
+  eq(focus("Asia/Tokyo"), { "Asia/Tokyo", "18:00", "" })
+  -- Nothing happens after the calendar is closed
+  child.type_keys("gq")
+  child.cmd("doautocmd FocusGained")
+  -- A configured zone stays
+  open()
+  eq(focus("Europe/London"), { "Asia/Seoul", "18:00", "" })
   child.stop()
 end
 

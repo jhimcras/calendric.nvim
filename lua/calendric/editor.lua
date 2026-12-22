@@ -189,9 +189,7 @@ function M.parse(lines)
     flush()
     f.tags = #tags > 0 and tags or nil
   end
-  if desc and desc:match("%S") then
-    f.desc = desc
-  end
+  f.desc = desc ~= "" and desc or nil -- may be blank: M.apply drops it unless the event already had it
   return build(f, sd, ed, t1, t2)
 end
 
@@ -261,9 +259,34 @@ function M.serialize(ev, zone)
   return lines
 end
 
+-- Give ev, whose times were typed in zone `display`, the tz `zone`: convert them, so it is still shown at the typed times.
+-- Keep the display zone as its tz if the times cannot be written in `zone` (DST transitions), or if the start date would
+-- change under an rrule or exception dates, which refer to it
+local function localize(ev, zone, display)
+  ev.tz = zone
+  if not display or display == zone then
+    return
+  end
+  local tz = require("calendric.tz")
+  local new = {}
+  for _, k in ipairs({ "start", "end" }) do
+    new[k] = ev[k] and tz.convert(ev[k], display, zone)
+    if ev[k] and not (new[k] and tz.convert(new[k], zone, display) == ev[k]) then
+      ev.tz = display
+      return
+    end
+  end
+  if (ev.rrule or ev.exdate) and new.start:sub(1, 10) ~= ev.start:sub(1, 10) then
+    ev.tz = display
+    return
+  end
+  ev.start, ev["end"] = new.start, new["end"]
+end
+
 --- New event with the parse result applied to the base event (base is not modified). local_tz: default tz for new timed events
---- and for events changed from all-day to timed. Existing timed events keep their tz (floating if none)
-function M.apply(base, f, local_tz)
+--- and for events changed from all-day to timed, whose times are given in display_tz (default local_tz).
+--- Existing timed events keep their tz (floating if none)
+function M.apply(base, f, local_tz, display_tz)
   local ev = vim.deepcopy(base)
   ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
   -- Keep what the buffer does not show (sub-minute precision, a missing or ignored end time) when the displayed interval was left unchanged
@@ -279,9 +302,11 @@ function M.apply(base, f, local_tz)
     and f.title == trim(require("calendric.view.layout").oneline(base.title)) then
     ev.title = base.title
   end
-  -- The edit buffer splits a description at any line break; keep the original ones when it was left unchanged
-  if type(base.desc) == "string" and f.desc == table.concat(require("calendric.view.day").desc_lines(base.desc), "\n") then
+  -- The edit buffer splits a description at any line break; keep the original ones when it was left unchanged, even if it is blank
+  if type(base.desc) == "string" and (f.desc or "") == table.concat(require("calendric.view.day").desc_lines(base.desc), "\n") then
     ev.desc = base.desc
+  elseif f.desc and not f.desc:match("%S") then
+    ev.desc = nil
   end
   -- The edit buffer folds line breaks in a location and trims its ends; keep the original when the line was left unchanged
   if type(base.location) == "string" and (f.location or "") == trim(require("calendric.view.layout").oneline(base.location)) then
@@ -306,8 +331,8 @@ function M.apply(base, f, local_tz)
   ev.calendar = f.calendar or ev.calendar
   if f.all_day then
     ev.tz = nil
-  elseif not base.id or base.all_day or not base.start:find("T", 1, true) then
-    ev.tz = ev.tz or local_tz
+  elseif not ev.tz and (not base.id or base.all_day or not base.start:find("T", 1, true)) then
+    localize(ev, local_tz, display_tz)
   end
   return ev
 end
@@ -749,7 +774,9 @@ function M.open(s, ev, ctx)
     base.start = string.format("%sT%02d:%02d", s.cursor.date, math.floor(slot / 60), slot % 60)
     base.all_day = false
   end
-  local lines = M.serialize(base, require("calendric.tz").local_zone())
+  local tz = require("calendric.tz")
+  local zone = tz.local_zone() -- the typed times mean this zone even if the display zone changes while editing
+  local lines = M.serialize(base, zone)
   local buf = edit_buf("calendric://edit/" .. (base.id or "new") .. "/", lines)
   vim.bo[buf].filetype = "calendric-edit"
   local win = open_float(s, buf, math.max(#lines + 3, 10), is_new and " New event " or " Edit event ")
@@ -821,7 +848,7 @@ function M.open(s, ev, ctx)
         return
       end
       -- Close after the write command finishes: ZZ/:wq/:x then quit the float itself, not the calendar window
-      save_edit(s, base, M.apply(base, f, require("calendric.tz").local_zone()), is_new, ctx, buf, vim.schedule_wrap(close))
+      save_edit(s, base, M.apply(base, f, tz.home_zone(), zone), is_new, ctx, buf, vim.schedule_wrap(close))
     end,
   })
   return buf, win

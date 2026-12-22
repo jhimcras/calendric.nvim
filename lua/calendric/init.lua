@@ -224,6 +224,12 @@ function M.open(opts)
       s.watch:check_all()
     end,
   })
+  vim.api.nvim_create_autocmd("FocusGained", {
+    group = group,
+    callback = function()
+      require("calendric.actions").redetect_timezone()
+    end,
+  })
   -- Redraw when search highlighting is turned off with `:nohlsearch` (the command runs after CmdlineLeave, hence schedule)
   vim.api.nvim_create_autocmd("CmdlineLeave", {
     group = group,

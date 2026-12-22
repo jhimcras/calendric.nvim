@@ -477,4 +477,36 @@ T["quickfix: recurring events show the date of the first non-excluded occurrence
   end
 end
 
+T["n / N take a count"] = function()
+  start({
+    { id = "a", title = "Meet", start = "2026-12-23", updated = "x" },
+    { id = "b", title = "Meet", start = "2026-12-24", updated = "x" },
+    { id = "c", title = "Meet", start = "2026-12-25", updated = "x" },
+  }, {})
+  child.lua([[_G.input = "Meet"]])
+  child.type_keys("/")
+  eq(cur(), "2026-12-23")
+  child.type_keys("2n")
+  eq(cur(), "2026-12-25")
+  child.type_keys("2N")
+  eq(cur(), "2026-12-23")
+  child.type_keys("4n") -- wraps around
+  eq(cur(), "2026-12-24")
+  child.type_keys("n")
+  eq(cur(), "2026-12-25")
+  child.stop()
+end
+
+T["n: a count past the year 9999 wraps around to the first occurrence"] = function()
+  start(nil, { { id = "R", title = "Yearly", start = "2026-12-23", rrule = "FREQ=YEARLY;INTERVAL=1000", updated = "x" } })
+  child.lua([[_G.input = "Yearly"]])
+  child.type_keys("/")
+  eq(cur(), "2026-12-23")
+  child.type_keys("7n")
+  eq(cur(), "9026-12-23")
+  child.type_keys("n")
+  eq(cur(), "2026-12-23")
+  child.stop()
+end
+
 return T

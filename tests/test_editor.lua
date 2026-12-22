@@ -706,4 +706,51 @@ T["skip_weekend = weekend+holiday: the holidays of a year not loaded yet count"]
   child.stop()
 end
 
+T["apply: a blank description is kept when unchanged and dropped when edited or new"] = function()
+  local function save(desc, change)
+    local ev = { id = "a", title = "Old", start = "2026-12-14", all_day = true, desc = desc }
+    local lines = editor.serialize(ev, "Asia/Seoul")
+    lines[1] = "title: New"
+    if change then
+      local sep = vim.fn.index(lines, "---") + 1
+      lines = vim.list_extend(vim.list_slice(lines, 1, sep), change)
+    end
+    local out = editor.apply(ev, assert(editor.parse(lines)), "Asia/Seoul")
+    eq(out.title, "New")
+    return out.desc
+  end
+  for _, desc in ipairs({ " \r\n\t", "First\r\nSecond", "\n", "  ", "" }) do
+    eq(save(desc), desc)
+  end
+  eq(save(nil), nil)
+  eq(save(" \r\n\t", {}), nil) -- the description lines were deleted
+  eq(save(" \r\n\t", { "" }), nil)
+  eq(save("First\r\nSecond", { "" }), nil)
+  eq(save(nil, { " ", "" }), nil)
+end
+
+T["apply: times typed in another display zone are converted to the local zone"] = function()
+  local function add(base, f, zone, display)
+    local ev = editor.apply(base, f, zone, display)
+    return { ev.tz, ev.start, ev["end"] }
+  end
+  local function timed(s, e, extra)
+    return vim.tbl_extend("force", { title = "x", all_day = false, start = s, ["end"] = e }, extra or {})
+  end
+  local SEOUL, NY = "Asia/Seoul", "America/New_York"
+  eq(add({}, timed("2026-12-22T10:00", "2026-12-22T11:00"), SEOUL, NY), { SEOUL, "2026-12-23T00:00", "2026-12-23T01:00" })
+  eq(add({}, timed("2026-12-22T10:00", "2026-12-22T11:00"), SEOUL, SEOUL), { SEOUL, "2026-12-22T10:00", "2026-12-22T11:00" })
+  -- An all-day event given a time; existing timed events (also floating ones) are untouched
+  eq(add({ id = "a", all_day = true, start = "2026-12-22" }, timed("2026-12-22T10:00"), SEOUL, NY), { SEOUL, "2026-12-23T00:00" })
+  eq(add({ id = "a", tz = "UTC", start = "2026-12-22T09:00" }, timed("2026-12-22T10:00"), SEOUL, NY), { "UTC", "2026-12-22T10:00" })
+  eq(add({ id = "a", start = "2026-12-22T09:00" }, timed("2026-12-22T10:00"), SEOUL, NY), { nil, "2026-12-22T10:00" })
+  -- Rules and exception dates refer to the start date: keep the display zone if that would change
+  local rule = { rrule = "FREQ=WEEKLY;BYDAY=TU" }
+  eq(add({}, timed("2026-12-22T10:00", nil, rule), SEOUL, NY), { NY, "2026-12-22T10:00" })
+  eq(add({}, timed("2026-12-22T08:00", nil, rule), SEOUL, NY), { SEOUL, "2026-12-22T22:00" })
+  eq(add({}, timed("2026-12-22T10:00", "2026-12-24T10:00", { exdate = { "2026-12-23" } }), SEOUL, NY), { NY, "2026-12-22T10:00", "2026-12-24T10:00" })
+  -- The second 01:30 of the New York autumn transition cannot be written in New York wall-clock time
+  eq(add({}, timed("2026-11-01T06:30"), NY, "UTC"), { "UTC", "2026-11-01T06:30" })
+end
+
 return T

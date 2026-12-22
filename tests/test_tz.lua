@@ -248,4 +248,66 @@ T["converting a time zone not in the bundle returns nil, err instead of an error
   eq(tz.convert("2026-12-31T19:00", "Asia/Seoul", "No/Such_Zone"), nil)
 end
 
+T["redetect: updates a changed zone, asynchronously if a command is needed, and never warns"] = function()
+  local config = require("calendric.config")
+  local detect, notify, env = tz.detect, vim.notify, vim.env.TZ
+  local changes, warns = 0, 0
+  local function on_change()
+    changes = changes + 1
+  end
+  local ok, err = pcall(function()
+    vim.notify = function()
+      warns = warns + 1
+    end
+    config.setup({})
+    tz.redetect(on_change) -- nothing detected yet
+    vim.env.TZ = "Asia/Seoul"
+    eq(tz.local_zone(), "Asia/Seoul")
+    tz.redetect(on_change)
+    eq(changes, 0) -- unchanged
+    vim.env.TZ = "Europe/London"
+    tz.redetect(on_change)
+    eq({ changes, tz.local_zone() }, { 1, "Europe/London" })
+    -- The display override stays, the zone below it is updated
+    tz.set_display_zone("America/New_York")
+    vim.env.TZ = "Asia/Tokyo"
+    tz.redetect(on_change)
+    eq({ changes, tz.local_zone(), tz.home_zone() }, { 2, "America/New_York", "Asia/Tokyo" })
+    tz.set_display_zone(nil)
+    -- A detection command does not block
+    local function detect_with(cmd)
+      tz.detect = function(d)
+        local out = d.run(cmd)
+        if out then
+          return vim.trim(out), "timedatectl"
+        end
+        d.warn("failed")
+        return "Etc/GMT-3", "fallback"
+      end
+    end
+    detect_with({ vim.v.progpath, "--headless", "-u", "NONE", "+lua io.write('Asia/Kolkata')", "+q" })
+    tz.redetect(on_change)
+    eq(tz.local_zone(), "Asia/Tokyo")
+    assert(vim.wait(3000, function()
+      return changes == 3
+    end))
+    eq(tz.local_zone(), "Asia/Kolkata")
+    -- A failed detection keeps the detected zone
+    detect_with({ "calendric-no-such-command" })
+    tz.redetect(on_change)
+    eq({ changes, tz.local_zone(), warns }, { 3, "Asia/Kolkata", 0 })
+    -- A configured zone is never detected
+    config.setup({ timezone = "Asia/Seoul" })
+    eq(tz.local_zone(), "Asia/Seoul")
+    tz.detect = function()
+      error("must not detect")
+    end
+    tz.redetect(on_change)
+    eq(tz.local_zone(), "Asia/Seoul")
+  end)
+  tz.detect, vim.notify, vim.env.TZ = detect, notify, env
+  config.setup({})
+  assert(ok, err)
+end
+
 return T

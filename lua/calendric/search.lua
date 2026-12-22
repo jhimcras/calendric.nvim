@@ -78,6 +78,9 @@ local function nearest_shown(model, ev, after, dir, initial_window)
     for i = 1, n do
       local o = list[dir > 0 and i or n + 1 - i]
       local j, e = model:span({ start = o.start, ["end"] = o["end"], tz = ev.tz })
+      if not j then
+        return nil -- past 9999-12-31
+      end
       if (dir > 0 and j > after) or (dir < 0 and j < after) then
         for d = j, e do
           if not model:_skips(ev, d) then

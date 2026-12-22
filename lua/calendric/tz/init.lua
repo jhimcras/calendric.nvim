@@ -257,13 +257,51 @@ function M.detect(deps)
 end
 
 local local_zone, display_zone
+local detected_by -- detection path of local_zone (nil if configured)
 --- Cached local time zone (config.timezone if set), or the zone set by set_display_zone. refresh=true forces re-detection.
---- This is the display time zone and the default tz of new events.
+--- This is the display time zone.
 function M.local_zone(refresh)
   if refresh or not local_zone then
-    local_zone = require("calendric.config").options.timezone or M.detect()
+    local_zone, detected_by = require("calendric.config").options.timezone, nil
+    if not local_zone then
+      local_zone, detected_by = M.detect()
+    end
   end
   return display_zone or local_zone
+end
+
+--- The configured/detected zone, ignoring the display override: the default tz of new events
+function M.home_zone()
+  if not local_zone then
+    M.local_zone()
+  end
+  return local_zone
+end
+
+--- Detect the OS time zone again (unless configured or not detected yet) and call on_change() if it changed.
+--- Never blocks (external commands run asynchronously) or warns; a failed detection does not replace a detected zone
+function M.redetect(on_change)
+  if require("calendric.config").options.timezone or not local_zone then
+    return
+  end
+  local resume
+  resume = coroutine.wrap(function()
+    local name, how = M.detect({
+      run = function(cmd)
+        local ok = pcall(vim.system, cmd, { text = true, timeout = 2000 }, vim.schedule_wrap(function(res)
+          resume(res.code == 0 and res.stdout or nil)
+        end))
+        return ok and coroutine.yield() or nil
+      end,
+      warn = function() end,
+    })
+    if name == local_zone or how == "fallback" and detected_by ~= "fallback" or require("calendric.config").options.timezone then
+      return
+    end
+    local_zone, detected_by = name, how
+    on_change()
+  end)
+  resume()
 end
 
 --- Temporarily override the display time zone (:Calendric timezone). nil restores the configured/detected zone

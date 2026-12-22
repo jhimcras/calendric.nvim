@@ -820,10 +820,10 @@ local function add_region(s, r, replace)
     if not input or not input:match("%S") then
       return
     end
-    local ops = delete_ops(s, replace)
+    local ops, tz = delete_ops(s, replace), require("calendric.tz")
     for _, p in ipairs(pieces) do
       local f = vim.tbl_extend("force", p, { title = vim.trim(input) })
-      ops[#ops + 1] = { "add", require("calendric.editor").apply({ calendar = s.store.default_calendar }, f, require("calendric.tz").local_zone()) }
+      ops[#ops + 1] = { "add", require("calendric.editor").apply({ calendar = s.store.default_calendar }, f, tz.home_zone(), tz.local_zone()) }
     end
     if batch_run(s, ops) then
       register = reg or register
@@ -1267,13 +1267,16 @@ function M.quick_add(spec)
   if not f then
     return err(e)
   end
-  local ok, serr = M.save(s, editor.apply({}, f, require("calendric.tz").local_zone()), true)
+  local tz = require("calendric.tz")
+  local ok, serr = M.save(s, editor.apply({}, f, tz.home_zone(), tz.local_zone()), true)
   if not ok then
     err(serr)
   end
 end
 
 -- ===== Display toggles =====
+local set_view
+
 --- Turn the detail panel on/off (kept across view changes)
 function M.toggle_panel()
   local s = session()
@@ -1321,7 +1324,7 @@ end
 -- Move the cursor to the date and show it (a weekend date with weekends hidden switches to the day view)
 local function goto_jdn(s, j, redraw)
   if require("calendric.cursor").goto_date(s.cursor, j, cursor_opts(s)) == "day" then
-    M.view_day()
+    set_view("day", true)
   end
   local render = require("calendric.render")
   if redraw then
@@ -1369,7 +1372,7 @@ local function click_cursor()
   end
   local c = s.cursor
   if require("calendric.cursor").goto_date(c, h.jdn, cursor_opts(s)) == "day" then
-    M.view_day()
+    set_view("day", true)
   end
   c.slot = h.slot
   c.lane = (s.view == "day" or s.view == "week" and h.slot == nil) and h.lane or nil
@@ -1404,11 +1407,14 @@ function M.double_click()
 end
 
 -- ===== View switching =====
-local function set_view(name)
+-- auto: switched to show a hidden weekend date, not chosen by the user; the view before it stays the saved one (s.saved_view)
+function set_view(name, auto)
   local s = session()
   if not s then
     return
   end
+  local chosen = not auto and (s.view ~= name or s.saved_view ~= nil)
+  s.saved_view = auto and (s.saved_view or s.view) or nil
   if s.view ~= name then
     if s.vis then
       set_visual(s, nil) -- each view has a different selection unit
@@ -1419,6 +1425,8 @@ local function set_view(name)
       s.weeks, s.anchor = nil, nil -- re-anchor the month view virtual scroll on the cursor
     end
     require("calendric.cursor").snap(s.cursor, cursor_opts(s))
+  end
+  if chosen then
     require("calendric.viewstate").save(s)
   end
   require("calendric.render").draw(s)
@@ -1443,7 +1451,8 @@ end
 
 -- ===== Search =====
 -- redraw: draw the view even if the cursor does not move or nothing matches
-local function search_step(s, dir, redraw)
+-- count: how many matches to move
+local function search_step(s, dir, redraw, count)
   if not s.search then
     return vim.notify("calendric: no previous search")
   end
@@ -1451,7 +1460,10 @@ local function search_step(s, dir, redraw)
   local matches = search.find(s.store, s.model, s.search.pattern)
   -- 'ignorecase'/'smartcase' changed since the highlight was drawn: redraw it with the current case mode
   redraw = redraw or (s.hl_on and select(2, search.compile(s.search.pattern)) ~= s.hl_ic)
-  local j = search.step(s.model, matches, require("calendric.cursor").jdn(s.cursor), dir)
+  local j = require("calendric.cursor").jdn(s.cursor)
+  for _ = 1, count or 1 do
+    j = j and search.step(s.model, matches, j, dir)
+  end
   if not j then
     if redraw then
       require("calendric.render").draw(s)
@@ -1486,17 +1498,17 @@ end
 M.search = searcher(1)
 M.search_back = searcher(-1)
 
---- n / N: next/previous match relative to the original search direction
+--- [count]n / [count]N: next/previous match relative to the original search direction
 function M.search_next()
   local s = session()
   if s then
-    search_step(s, s.search and s.search.dir or 1)
+    search_step(s, s.search and s.search.dir or 1, nil, vim.v.count1)
   end
 end
 function M.search_prev()
   local s = session()
   if s then
-    search_step(s, -(s.search and s.search.dir or 1))
+    search_step(s, -(s.search and s.search.dir or 1), nil, vim.v.count1)
   end
 end
 
@@ -1605,6 +1617,16 @@ function M.reload()
   end
 end
 
+-- Show the events in the current display zone: their dates/times in the model depend on it, so rebuild it
+local function rezone(s)
+  s.model.display_tz = require("calendric.tz").local_zone()
+  s.model:clear()
+  s.loaded, s.rec_loaded = {}, nil
+  s.cursor.event_idx = nil
+  require("calendric.render").draw(s)
+  vim.notify("calendric: display time zone: " .. s.model.display_tz)
+end
+
 --- Temporarily change the display time zone (:Calendric timezone {zone}); with no zone, restore the configured/OS zone
 function M.timezone(zone)
   local s = session()
@@ -1613,16 +1635,20 @@ function M.timezone(zone)
     return err("unknown time zone: " .. zone)
   end
   tz.set_display_zone(zone ~= "" and zone or nil)
-  if not s then
-    return
+  if s then
+    rezone(s)
   end
-  -- Event dates/times in the model depend on the display zone: rebuild it
-  s.model.display_tz = tz.local_zone()
-  s.model:clear()
-  s.loaded, s.rec_loaded = {}, nil
-  s.cursor.event_idx = nil
-  require("calendric.render").draw(s)
-  vim.notify("calendric: display time zone: " .. s.model.display_tz)
+end
+
+--- Detect the OS time zone again; if it changed, show the events in the new zone (unless another one is displayed temporarily)
+function M.redetect_timezone()
+  local tz = require("calendric.tz")
+  tz.redetect(function()
+    local s = session()
+    if s and s.model.display_tz ~= tz.local_zone() then
+      rezone(s)
+    end
+  end)
 end
 
 function M.close()
