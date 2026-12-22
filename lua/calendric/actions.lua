@@ -1492,13 +1492,13 @@ function M.search_quickfix(pattern)
   if pattern == "" then
     return err("usage: search {pattern}")
   end
-  local matches = search.find(s.store, s.model, pattern)
+  local matches, _, _, first = search.find(s.store, s.model, pattern)
   if #matches == 0 then -- like :vimgrep, no empty list and the focus stays on the calendar
     return vim.notify("calendric: pattern not found: " .. pattern)
   end
   local items = {}
   for _, ev in ipairs(matches) do
-    local j = search.first_day(s.model, ev)
+    local j = first[ev]
     if j then -- a recurring event with no occurrence has no date to list
       local _, _, time = s.model:span(ev) -- start time in the display time zone, like the date
       items[#items + 1] = {

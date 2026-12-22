@@ -70,10 +70,9 @@ end
 --- Original dates are expanded with one day of slack since the time zone difference can shift them a day. nil if none.
 --- Expands the nearest range first and widens only when nothing is found (occurrences of a narrow range equal the near end of a wide range's list),
 --- up to the range that can still hold an occurrence (reach).
-local function nearest_shown(model, ev, after, dir)
-  local w, limit = 32, nil
+local function nearest_shown(model, ev, after, dir, initial_window)
+  local w, limit = initial_window or 128, nil
   while true do
-    w = math.min(w * 4, limit or math.huge)
     local list = dir > 0 and recur.expand(ev, after, after + w) or recur.expand(ev, after - w, after)
     local n = #list
     for i = 1, n do
@@ -94,6 +93,7 @@ local function nearest_shown(model, ev, after, dir)
     if not limit or w >= limit then
       return nil
     end
+    w = math.min(w * 4, limit)
   end
 end
 
@@ -103,11 +103,11 @@ function M.first_day(model, ev)
     return model:first_day(ev)
   end
   local d0 = model:span(ev)
-  return d0 and nearest_shown(model, ev, d0 - 1, 1)
+  return d0 and nearest_shown(model, ev, d0 - 1, 1, 4)
 end
 
 --- Matching events from all year files of visible calendars + recurring masters (sorted by date). A recurring event counts once (its master).
---- Returns matches (list of ev), match, errors
+--- Returns matches (list of ev), match, errors, first shown day by event
 function M.find(store, model, pattern)
   local match = M.compile(pattern)
   -- A plain ASCII word pattern matches a decoded string only if it also matches the raw JSON text (these characters are
@@ -136,7 +136,7 @@ function M.find(store, model, pattern)
     end
     return a.id < b.id
   end)
-  return out, match, errs
+  return out, match, errs, first
 end
 
 --- Next (dir=1)/previous (dir=-1) matching date from `from` (JDN). Wraps around to the other end when there are no more
