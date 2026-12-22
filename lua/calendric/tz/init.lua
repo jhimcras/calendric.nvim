@@ -167,10 +167,13 @@ function M.normalize_event(ev)
       local wall, off = M.parse_stamp(ev[k])
       if wall and off then
         local z, zerr = M.get(zone)
-        if z then
-          ev[k] = M.format_stamp((M.to_local(zone, wall - off)))
-        else
-          ev[k], err = M.format_stamp(wall), zerr
+        local local_wall = z and M.to_local(zone, wall - off) or wall
+        if not z then
+          err = zerr
+        end
+        ev[k] = M.format_stamp(local_wall)
+        if local_wall % 60 ~= 0 then
+          ev[k] = ev[k] .. string.format(":%02d", local_wall % 60)
         end
         ev.tz = zone
       end

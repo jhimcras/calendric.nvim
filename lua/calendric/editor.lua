@@ -9,6 +9,11 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- A decoded newline belongs to the tag, even at the edge.
+local function trim_tag(s)
+  return (s:gsub("^[ \t\r\f\v]+", ""):gsub("[ \t\r\f\v]+$", ""))
+end
+
 -- "HH:MM" -> "HH:MM" (normalized) | nil
 local function norm_time(s)
   local h, m = s:match("^(%d%d?):(%d%d)$")
@@ -157,10 +162,10 @@ function M.parse(lines)
     return nil, "invalid calendar: " .. f.calendar
   end
   if kv.tags then
-    -- Commas separate tags; `\,` is a comma inside a tag and `\\` a backslash (iCalendar TEXT escaping)
+    -- Commas separate tags; escape commas, backslashes and newlines as in iCalendar TEXT
     local tags, cur = {}, {}
     local function flush()
-      local t = trim(table.concat(cur))
+      local t = trim_tag(table.concat(cur))
       if t ~= "" then
         tags[#tags + 1] = t
       end
@@ -169,8 +174,8 @@ function M.parse(lines)
     local i, s = 1, kv.tags
     while i <= #s do
       local c, n = s:sub(i, i), s:sub(i + 1, i + 1)
-      if c == "\\" and (n == "," or n == "\\") then
-        cur[#cur + 1] = n
+      if c == "\\" and (n == "," or n == "\\" or n == "n") then
+        cur[#cur + 1] = n == "n" and "\n" or n
         i = i + 2
       else
         if c == "," then
@@ -229,7 +234,7 @@ function M.serialize(ev, zone)
   vim.list_extend(lines, {
     "location: " .. require("calendric.view.layout").oneline(type(ev.location) == "string" and ev.location or ""),
     "color: " .. (ev.color or ""),
-    "tags:  " .. table.concat(vim.tbl_map(function(t) return (t:gsub("[\\,]", "\\%0")) end, ev.tags or {}), ", "),
+    "tags:  " .. table.concat(vim.tbl_map(function(t) return (t:gsub("[\\,]", "\\%0"):gsub("\n", "\\n")) end, ev.tags or {}), ", "),
     "calendar: " .. (ev.calendar or ""),
     "rrule: " .. (ev.rrule or ""),
     "skip_weekend: " .. (ev.skip_weekend == "weekend+holiday" and "weekend+holiday" or ev.skip_weekend and "weekend" or ""),
@@ -248,6 +253,11 @@ end
 function M.apply(base, f, local_tz)
   local ev = vim.deepcopy(base)
   ev.title, ev.start, ev["end"], ev.all_day = f.title, f.start, f["end"], f.all_day
+  -- Keep sub-minute precision when the displayed interval was left unchanged
+  if not f.all_day and base.start and base.start:sub(1, 16) == f.start
+    and (base["end"] or base.start):sub(1, 16) == (f["end"] or f.start) then
+    ev.start, ev["end"] = base.start, base["end"]
+  end
   ev.location, ev.color, ev.tags, ev.desc = f.location, f.color, f.tags, f.desc
   -- Keep the original title when its normalized edit-buffer representation was left unchanged
   if type(base.title) == "string"
@@ -261,7 +271,7 @@ function M.apply(base, f, local_tz)
   -- Parsing trims tags; a tag left unchanged keeps its original surrounding whitespace
   local originals = {}
   for _, t in ipairs(base.tags or {}) do
-    local key = trim(t)
+    local key = trim_tag(t)
     originals[key] = originals[key] or {}
     table.insert(originals[key], t)
   end
