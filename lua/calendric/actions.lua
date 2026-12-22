@@ -205,6 +205,9 @@ local function run_ops(s, ops, check)
   local files = {}
   for _, op in ipairs(ops) do
     vim.list_extend(files, s.store:files_of(op[1], op[2]))
+    if op.file then
+      files[#files + 1] = op.file
+    end
   end
   local done, applied = {}, false
   local function rollback()
@@ -233,6 +236,8 @@ local function run_ops(s, ops, check)
       end
       local cur = s.store:get(op_id(op))
       inv.expect = cur and cur.updated or false
+      local loc = s.store.loc[op_id(op)]
+      inv.file = loc and { loc.cal, loc.year }
       done[#done + 1] = inv
     end
     applied = true
@@ -359,7 +364,7 @@ local function override_ops(s, occ, ev)
   local m = vim.deepcopy(s.model.masters[occ._occ])
   m.exdate = vim.list_extend(m.exdate or {}, { occ._orig })
   local o = strip(vim.deepcopy(ev))
-  o.id, o.rrule, o.exdate, o.updated = nil, nil, nil, nil
+  o.id, o.rrule, o.updated = nil, nil, nil
   o.parent, o.recurrence_id = m.id, occ._orig
   return { { "update", m }, { "add", o } }
 end
@@ -780,6 +785,9 @@ end
 local function delete_region(s, r, inside, pick)
   local list = deletable(s, inside, r)
   if #list == 0 then
+    if inside and #deletable(s, false, r) > 0 then
+      return vim.notify("calendric: events extend beyond the range (use D to delete overlapping events)")
+    end
     return vim.notify("calendric: no editable events in range")
   end
   local function go(picked)
@@ -1025,19 +1033,24 @@ function M.paste()
     n = at.jdn - first
   end
   local dm = origin.slot and at.slot and at.slot - origin.slot or 0
-  for _, ev in ipairs(register.events) do
-    local new = shift_event(s, ev, vim.deepcopy(ev), n, dm)
-    if ev._occ then
-      new.rrule, new.exdate, new.skip_weekend = nil, nil, nil -- skip_weekend would hide a copy pasted on a weekend
+  local copies = vim.v.count1
+  for _ = 1, copies do
+    for _, ev in ipairs(register.events) do
+      local new = shift_event(s, ev, vim.deepcopy(ev), n, dm)
+      if ev._occ then
+        new.rrule, new.exdate, new.skip_weekend = nil, nil, nil
+      elseif new.skip_weekend and date.is_weekend(date.parse_iso(new.start)) then
+        new.skip_weekend = nil
+      end
+      strip(new)
+      new.id, new.updated, new.parent, new.recurrence_id, new.source = nil, nil, nil, nil, nil
+      if s.store:info(new.calendar).readonly then
+        new.calendar = s.store.default_calendar
+      end
+      ops[#ops + 1] = { "add", new }
     end
-    strip(new)
-    new.id, new.updated, new.parent, new.recurrence_id = nil, nil, nil, nil
-    if s.store:info(new.calendar).readonly then
-      new.calendar = s.store.default_calendar
-    end
-    ops[#ops + 1] = { "add", new }
   end
-  local count = #register.events
+  local count = copies * #register.events
   if batch_run(s, ops) then
     register = cut or register
     vim.notify(string.format("calendric: pasted %d event(s)", count))
@@ -1071,7 +1084,7 @@ function M.edit()
       end
       local base = strip(vim.deepcopy(ev)) -- the id stays the occurrence id (to detect external changes while editing)
       if scope == "this" then
-        base.rrule = nil
+        base.rrule, base.exdate = nil, nil
       else
         base.rrule = require("calendric.recur").remaining(m, date.parse_iso(ev._orig))
       end
@@ -1097,7 +1110,7 @@ function M.toggle_done()
     new.done = not ev.done
     local ok, e
     if ev._occ then
-      new.rrule = nil
+      new.rrule, new.exdate = nil, nil
       ok, e = M.save(s, new, false, { scope = "this", occ = ev })
     else
       ok, e = apply_ops(s, { { "update", new } })
@@ -1298,6 +1311,7 @@ function M.calendars()
     if name then
       s.store:set_hidden(name, s.store:is_visible(name))
       s.model.cache = {}
+      s.cursor.event_idx = nil
       require("calendric.render").draw(s)
     end
   end)

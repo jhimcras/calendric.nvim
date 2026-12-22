@@ -115,7 +115,7 @@ T["# in tags is kept; only a whitespace-delimited # starts a comment"] = functio
   eq(f.tags, { "#urgent", "c#", "work" })
   local g = assert(editor.parse({ "title: a", "start: 2026-11-02", "tags: a, b # note", "color: red#" }))
   eq({ g.tags, g.color }, { { "a", "b" }, "red#" })
-  local ev = H.event({ tags = { "#urgent", "c#" }, calendar = "default" })
+  local ev = H.event({ tags = { "#urgent", "c#", "room # 3", "x" }, calendar = "default" })
   eq(roundtrip(ev), ev)
 end
 

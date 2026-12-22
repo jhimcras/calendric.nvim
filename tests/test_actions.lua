@@ -16,6 +16,13 @@ T["quick-add syntax parsing"] = function()
   eq(editor.parse_quick("2026-11-30..12-02 x")["end"], "2026-12-02")
 end
 
+T["quick-add treats a midnight end as the next day"] = function()
+  local ev = assert(editor.parse_quick("2026-12-31 23:00-00:00 Party"))
+  eq(ev.start, "2026-12-31T23:00")
+  eq(ev["end"], "2027-01-01T00:00")
+  eq(editor.parse_quick("9999-12-31 23:00-00:00 Party"), nil)
+end
+
 T["quick-add errors"] = function()
   eq(select(1, editor.parse_quick("")), nil)
   eq(select(1, editor.parse_quick("2026-11-02")), nil) -- no title
@@ -64,6 +71,17 @@ T["commands: add / undo"] = function()
   child.cmd("Calendric add 2026-11-24 b")
   child.type_keys("u", "u")
   eq(nevents(), 0)
+  child.stop()
+end
+
+T["undo loads the history step's file after reloading a different year"] = function()
+  local dir = start()
+  child.cmd("Calendric add 2030-03-05 Far")
+  child.type_keys("R", "u")
+  eq(child.lua_get("_G.last_msg"), "calendric: undone")
+  assert(not H.read(dir .. "/default/2030.json"):find("Far", 1, true))
+  child.type_keys("<C-r>")
+  assert(H.read(dir .. "/default/2030.json"):find("Far", 1, true))
   child.stop()
 end
 
@@ -1052,6 +1070,26 @@ T["paste: a weekday-only occurrence pasted on a Saturday shows there, the origin
   eq(on_sat, { "r" })
   local master = vim.json.decode(H.read(dir .. "/default/recurring.json")).events[1]
   eq({ master.rrule, master.skip_weekend }, { "FREQ=DAILY;COUNT=10", true })
+  child.stop()
+end
+
+T["paste: counted standalone copies appear on Saturday and omit their source identifier"] = function()
+  local dir = start("{}", {
+    { id = "a", title = "Ship", start = "2026-11-27", skip_weekend = true, source = "google:abc123", updated = "x" },
+  })
+  goto_day("11-27")
+  child.type_keys("v", "y", "l", "3", "p")
+  local saved = vim.json.decode(H.read(dir .. "/default/2026.json")).events
+  eq(#saved, 4)
+  for _, ev in ipairs(saved) do
+    if ev.id == "a" then
+      eq({ ev.start, ev.source, ev.skip_weekend }, { "2026-11-27", "google:abc123", true })
+    else
+      eq({ ev.start, ev.source, ev.skip_weekend }, { "2026-11-28" })
+    end
+  end
+  child.type_keys("u")
+  eq(nevents(), 1)
   child.stop()
 end
 

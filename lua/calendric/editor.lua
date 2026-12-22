@@ -174,7 +174,7 @@ function M.parse(lines)
     local i, s = 1, kv.tags
     while i <= #s do
       local c, n = s:sub(i, i), s:sub(i + 1, i + 1)
-      if c == "\\" and (n == "," or n == "\\" or n == "n") then
+      if c == "\\" and (n == "," or n == "#" or n == "\\" or n == "n") then
         cur[#cur + 1] = n == "n" and "\n" or n
         i = i + 2
       else
@@ -234,7 +234,7 @@ function M.serialize(ev, zone)
   vim.list_extend(lines, {
     "location: " .. require("calendric.view.layout").oneline(type(ev.location) == "string" and ev.location or ""),
     "color: " .. (ev.color or ""),
-    "tags:  " .. table.concat(vim.tbl_map(function(t) return (t:gsub("[\\,]", "\\%0"):gsub("\n", "\\n")) end, ev.tags or {}), ", "),
+    "tags:  " .. table.concat(vim.tbl_map(function(t) return (t:gsub("[\\,#]", "\\%0"):gsub("\n", "\\n")) end, ev.tags or {}), ", "),
     "calendar: " .. (ev.calendar or ""),
     "rrule: " .. (ev.rrule or ""),
     "skip_weekend: " .. (ev.skip_weekend == "weekend+holiday" and "weekend+holiday" or ev.skip_weekend and "weekend" or ""),
@@ -338,6 +338,12 @@ function M.parse_quick(spec)
   end
   if rest == "" then
     return nil, "title is required"
+  end
+  if not b and t2 == "00:00" and t1 > t2 then
+    if date.format(sj) == "9999-12-31" then
+      return nil, "end date is out of range"
+    end
+    ej = sj + 1
   end
   return build({ title = rest }, date.format(sj), date.format(ej), t1, t2)
 end
